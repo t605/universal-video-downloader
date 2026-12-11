@@ -783,5 +783,149 @@ class SchoolLiveStream(unittest.TestCase):
         self.assertEqual((seen["headers"]["Origin"], seen["headers"]["Referer"]), ("https://s.example", "https://s.example/"))
 
 
+# ── 9.33: a page whose video only "Record a webinar" can save must lead the user there ──────────────────
+BROADCAST = ("<script>window.accountUserId = -1; webinar.id = 7; webinar.subtype = 1; webinar.broadcastType = 6;\n"
+             "window.webinarStreamViaVhBridge = false;\n"
+             "$b.initKinescopePlayer({ webinarId: 7, source: 'https://kinescope.io/embed/AbCdEfGh1234567890JkLm' });</script>")
+
+
+class BroadcastPage(unittest.TestCase):
+    def test_the_three_kinds_the_record_page_knows(self):
+        self.assertTrue(vd.gc_is_broadcast_page(BROADCAST))
+        self.assertTrue(vd.gc_is_broadcast_page("<script>webinar.subtype = 2;</script>"))
+        self.assertTrue(vd.gc_is_broadcast_page("<script>loadWebinarVideoByStreamJwt('eyJh.eyJpZCI6N30.c2ln', false);</script>"))
+
+    def test_other_pages_are_left_to_the_ordinary_download(self):
+        for page in ("", PAGE, '<iframe src="https://kinescope.io/embed/AbCdEfGh1234567890JkLm"></iframe>',
+                     "<script>webinar.subtype = 1;</script>"):
+            self.assertFalse(vd.gc_is_broadcast_page(page), page[:60])
+
+
+class MainScreen(unittest.TestCase):
+    LINK = "https://school.example/pl/webinar/show?id=7&view=1"
+
+    def app(self, page):
+        from types import SimpleNamespace
+        a = SimpleNamespace(tried=[], asked=[])
+        a._page_html = lambda url: a.asked.append(url) or page
+        a._attempt = lambda fn, base, url, note=True: a.tried.append(url) or ({"title": "t"}, "x")
+        return a
+
+    def look(self, app, link):
+        return vd.App._with_embed(app, lambda o, u: None, lambda ref: {}, link, note=False)
+
+    def test_a_broadcast_page_is_not_downloaded_as_an_ordinary_video(self):
+        app = self.app(BROADCAST)
+        with self.assertRaises(RuntimeError) as c:
+            self.look(app, self.LINK)
+        self.assertEqual(vd.App._diagnose(None, str(c.exception)), ("d_webinar", "warn", "room"))
+        self.assertEqual(app.tried, [])
+
+    def test_a_webinar_page_without_such_a_player_is_downloaded_as_before(self):
+        app = self.app(PAGE)
+        self.look(app, self.LINK)
+        self.assertEqual(app.tried, [self.LINK])
+
+    def test_other_links_are_not_read_in_advance(self):
+        app = self.app(BROADCAST)
+        self.look(app, "https://school.example/lesson/view?id=1")
+        self.assertEqual((app.asked, len(app.tried)), ([], 1))
+
+    def test_the_button_opens_the_record_page_with_the_link_filled_in(self):
+        from types import SimpleNamespace
+        box = {"url": self.LINK, "room": ""}
+        shown, said = [], []
+        app = SimpleNamespace(_url_var=SimpleNamespace(get=lambda: box["url"]),
+                              _room_var=SimpleNamespace(set=lambda v: box.update(room=v)),
+                              _running=False, _show=shown.append, _idle_key=lambda: "ready_room",
+                              _set_status=lambda *a, **k: said.append(a))
+        vd.App._to_room(app)
+        self.assertEqual((box["room"], shown, said), (self.LINK, ["room"], [("idle", "ready_room")]))
+
+    def test_a_link_that_is_no_webinar_link_does_not_replace_what_the_record_page_holds(self):
+        from types import SimpleNamespace
+        got = []
+        app = SimpleNamespace(_url_var=SimpleNamespace(get=lambda: "https://video.example/1"),
+                              _room_var=SimpleNamespace(set=got.append), _running=False, _show=lambda n: None,
+                              _idle_key=lambda: "ready_room", _set_status=lambda *a, **k: None)
+        vd.App._to_room(app)
+        self.assertEqual(got, [])
+
+    def link_check(self, app_status, error):
+        from types import SimpleNamespace
+        said = []
+        app = SimpleNamespace(_running=False, _url_checking=True, _status_state=app_status, _log=lambda *a: None,
+                              _render_url_info=lambda: None, _idle_key=lambda: "st_ready",
+                              _diagnose=lambda e: vd.App._diagnose(None, e),
+                              _set_status=lambda kind, key, action=None, **k: said.append((kind, key, action)))
+        vd.App._url_fail(app, error)
+        return app, said
+
+    def test_the_link_check_offers_the_button_at_once(self):
+        app, said = self.link_check(("idle", "st_ready", None, {}), "webinar broadcast page")
+        self.assertEqual(said, [("warn", "d_webinar", "room")])
+        self.assertEqual(app._url_state, ("fail", "d_webinar", "warn"))
+
+    def test_the_offer_disappears_when_the_next_link_is_something_else(self):
+        _, said = self.link_check(("warn", "d_webinar", "room", {}), "unsupported url")
+        self.assertEqual(said, [("idle", "st_ready", None)])
+
+    def test_the_scan_page_says_the_same(self):
+        from types import SimpleNamespace
+        done = []
+        app = SimpleNamespace(_page_html=lambda url: BROADCAST, after=lambda ms, fn: fn(), _log=lambda *a: None,
+                              _scan_done=lambda found, reason=None: done.append((found, reason)))
+        vd.App._scan_worker(app, self.LINK)
+        self.assertEqual(done, [([], "scan_webinar")])
+
+    def test_the_texts_name_the_page_and_the_button(self):
+        for lang in ("en", "ru"):
+            for key in ("d_webinar", "scan_webinar", "enter_not_needed"):
+                self.assertIn(vd.T[lang]["nav_i_room"], vd.T[lang][key], (lang, key))
+            for key in ("d_webinar", "enter_not_needed"):
+                self.assertIn(vd.T[lang]["room_start"], vd.T[lang][key], (lang, key))
+
+
+class NoEntryNeeded(unittest.TestCase):
+    """The name-and-e-mail window on a webinar page that shows its broadcast without any entry."""
+    @classmethod
+    def setUpClass(cls):
+        class Open(BaseHTTPRequestHandler):
+            posts = 0
+
+            def log_message(self, *a): pass
+
+            def do_GET(self):
+                b = BROADCAST.encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+            def do_POST(self):
+                Open.posts += 1; self.do_GET()
+        cls.handler = Open
+        cls.srv = HTTPServer(("127.0.0.1", 0), Open)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = "http://127.0.0.1:%d" % cls.srv.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close()
+
+    def enter(self, path):
+        import tempfile
+        from unittest import mock
+        self.tmp = tempfile.mkdtemp()
+        with mock.patch.object(vd, "LOGIN_DIR", self.tmp):
+            with self.assertRaises(vd.LoginError) as c:
+                vd.school_enter_room(self.base + path, "Anna Testova", "anna@example.com", timeout=5, allow_http=True)
+        return c.exception.args[0]
+
+    def test_it_says_no_entry_is_needed_sends_nothing_and_saves_nothing(self):
+        self.assertEqual(self.enter("/pl/webinar/show?id=7"), "enter_not_needed")
+        self.assertEqual((self.handler.posts, os.listdir(self.tmp)), (0, []))
+
+    def test_a_page_that_is_no_webinar_page_still_reports_the_missing_form(self):
+        self.assertEqual(self.enter("/lesson/view?id=7"), "enter_err_form")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

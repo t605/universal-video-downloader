@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 import http.server
+import http.cookiejar
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import VideoDownloader as vd  # noqa: E402
@@ -948,7 +949,7 @@ class _RoomApp:
     """The room worker of the real App, without a window: the real methods, the screen replaced by lists."""
     for _n in ("_room_worker_body", "_room_end", "_room_fail", "_room_progress", "_room_converting", "_room_done_note",
                "_room_clean_ts", "_media_seconds", "_has_audio", "_convert_worker", "_conv_done", "_conv_fail",
-               "_conv_progress", "_room_net_wait", "_stop_room", "_stop_question"):
+               "_conv_progress", "_room_net_wait", "_stop_room", "_stop_question", "_record_beside"):
         if _n in vd.App.__dict__:
             locals()[_n] = vd.App.__dict__[_n]
 
@@ -1037,7 +1038,7 @@ class SoundTests(unittest.TestCase):
             if info is not None:
                 info["on_air_at_join"] = on_air
             return vt, "kinescope: abcdefghij123", "Lesson"
-        vd.room_signin = lambda link: ("https://start.example/room/1/x/", {})
+        vd.room_signin = lambda link, jar=None: ("https://start.example/room/1/x/", {})
         vd.room_wait_for_stream = wait
         vd.stream_from_setting = lambda *a, **k: self.base + playlist_name
         app = _RoomApp(self.dir)
@@ -1416,6 +1417,340 @@ class ClosingAndStopping(unittest.TestCase):
         self.assertEqual(room, "https://school.example/room/7/a/")
         self.assertEqual(q["username"], "A")
         self.assertEqual(vd.room_split_link("http://127.0.0.1:8000/room/x")[0], "http://127.0.0.1:8000/room/x/")
+
+
+# ---------------------------------------------------------------- a video from the room's own storage ("disk:")
+class FakeDisk(http.server.BaseHTTPRequestHandler):
+    """The room's server: .../stream/diskfile/<room id>?v=<video> redirects a signed-in visitor to its player page,
+    whose address says where the video lies; anyone else is sent to the 'not signed in' page."""
+    log_message = lambda *a: None
+    seen = []
+    params = ("group=7&nimble_path=%2Fprod-ds1%2Fab%2Fcd%2Fsmil%3Ads1.smil&awstream=zz&server=x4"
+              "&streamBaseDomain=cdn.example&wmsAuthSign=SECRET&lang=rus")
+
+    def do_GET(self):
+        FakeDisk.seen.append(self.path)
+        if self.path.startswith("/room/*/stream/diskfile/"):
+            signed = "sid=abc" in (self.headers.get("Cookie") or "")
+            self.send_response(302)
+            self.send_header("Location", "/player/bizon/live.html?" + FakeDisk.params if signed else "/html/room/no_auth.html")
+            self.end_headers()
+            return
+        self.send_response(200); self.send_header("Content-Length", "6"); self.end_headers(); self.wfile.write(b"<html>")
+
+
+def session_jar(value="abc"):
+    jar = http.cookiejar.CookieJar()
+    if value:
+        jar.set_cookie(http.cookiejar.Cookie(0, "sid", value, None, False, "127.0.0.1", False, False, "/", True, False,
+                                             None, False, None, None, {}))
+    return jar
+
+
+DISK_REF = "disk: Vid_eo-1234567890abcd|AbCdEf1234"
+
+
+class DiskVideoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeDisk)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.room = "http://127.0.0.1:%d/room/7/day3/" % cls.srv.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close()
+
+    def setUp(self):
+        FakeDisk.seen = []
+        self.params = FakeDisk.params
+
+    def tearDown(self):
+        FakeDisk.params = self.params
+
+    def resolve(self, ref=DISK_REF, jar=None, roomid="7:day3"):
+        return vd.bizon_disk_stream(ref, self.room, roomid, session_jar() if jar is None else jar)
+
+    def refused(self, **kw):
+        with self.assertRaises(vd.RoomError) as c:
+            self.resolve(**kw)
+        self.assertEqual(c.exception.key, "room_err_stream")
+
+    def test_the_address_is_built_from_the_player_page_the_room_sends_us_to(self):
+        self.assertEqual(self.resolve(), "https://x4.cdn.example/prod-ds1/ab/cd/smil:ds1.smil/playlist.m3u8")
+        self.assertEqual(FakeDisk.seen[0], "/room/*/stream/diskfile/7:day3?v=Vid_eo-1234567890abcd")
+
+    def test_without_server_and_domain_the_players_own_defaults_are_used(self):
+        FakeDisk.params = "nimble_path=%2Fp%2Fa.smil"
+        self.assertEqual(self.resolve(), "https://s1.stream.bizon365.ru/p/a.smil/playlist.m3u8")
+
+    def test_a_room_that_does_not_know_us_is_an_error(self):
+        self.refused(jar=session_jar(""))
+
+    def test_a_strange_server_name_or_path_is_not_followed(self):
+        for params in ("nimble_path=%2Fp&server=x4&streamBaseDomain=evil.example%2Fx",
+                       "nimble_path=%2Fp&server=a%40b&streamBaseDomain=cdn.example",
+                       "nimble_path=p&server=x4&streamBaseDomain=cdn.example",
+                       "nimble_path=%2F..%2Fp&server=x4&streamBaseDomain=cdn.example",
+                       "server=x4&streamBaseDomain=cdn.example"):
+            FakeDisk.params = params
+            self.refused()
+
+    def test_a_setting_without_a_video_name_or_a_room_without_a_number_is_an_error(self):
+        self.refused(ref="disk: |x")
+        self.refused(roomid="")
+        self.assertEqual(FakeDisk.seen, [])
+
+    def test_the_room_setting_disk_is_handed_to_the_room_storage(self):
+        asked = []
+        got = vd.stream_from_setting("other", DISK_REF, disk=lambda r: asked.append(r) or "https://cdn.example/p.m3u8")
+        self.assertEqual((got, asked), ("https://cdn.example/p.m3u8", [DISK_REF]))
+
+    def test_any_other_unknown_source_is_still_refused_by_name(self):
+        for ref, disk in (("somewhere: 12345", lambda r: "x"), (DISK_REF, None)):
+            with self.assertRaises(vd.RoomError) as c:
+                vd.stream_from_setting("other", ref, disk=disk)
+            self.assertEqual(c.exception.key, "room_err_type")
+
+
+@unittest.skipUnless(vd._find_ffmpeg(), "ffmpeg is not available")
+class DiskRoomEndToEnd(unittest.TestCase):
+    """The room worker with a 'disk:' setting and a finished playlist (local files with picture and sound)."""
+    setUpClass = classmethod(SoundTests.setUpClass.__func__)
+    tearDownClass = classmethod(SoundTests.tearDownClass.__func__)
+    _write = classmethod(SoundTests._write.__func__)
+    files, streams = SoundTests.files, SoundTests.streams
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = {n: getattr(vd, n) for n in ("room_signin", "room_wait_for_stream", "bizon_disk_stream", "gc_fetch")}
+
+    def tearDown(self):
+        for n, f in self.saved.items():
+            setattr(vd, n, f)
+
+    def test_it_is_saved_whole_with_the_rooms_own_session_and_is_not_called_late(self):
+        asked, fetched = [], []
+
+        def signin(link, jar=None):
+            jar.set_cookie(next(iter(session_jar())))
+            return "https://start.example/room/7/day3/", {"roomid": "7:day3"}
+
+        def wait(init, origin, stop, info=None, **kw):
+            info["on_air_at_join"] = True
+            return "other", DISK_REF, "Lesson"
+
+        def disk(ref, room, roomid, jar, **kw):
+            asked.append((ref, room, roomid, [c.name for c in jar]))
+            return self.base + "m/muxed.m3u8"
+
+        def fetch(url, origin):
+            fetched.append(origin)
+            return vd._http(url)[1]
+        vd.room_signin, vd.room_wait_for_stream, vd.bizon_disk_stream, vd.gc_fetch = signin, wait, disk, fetch
+        app = _RoomApp(self.dir)
+        app._room_worker_body("https://start.example/room/7/day3", app._room_stop)
+        self.assertEqual(asked, [(DISK_REF, "https://start.example/room/7/day3/", "7:day3", ["sid"])], app.lines)
+        self.assertEqual(app.statuses[-1], ("ok", "st_room_done"), app.lines)
+        video, audio, secs = self.streams("Lesson.mp4")
+        self.assertEqual((video, audio), (True, True), app.lines)
+        self.assertAlmostEqual(secs, 12.0, delta=0.6)
+        self.assertEqual(set(fetched), {"https://start.example"})
+        self.assertFalse(any("already on air" in str(l) for l in app.lines), app.lines)
+
+
+class SignInKeepsTheSession(unittest.TestCase):
+    setUpClass = classmethod(SignInTests.setUpClass.__func__)
+    tearDownClass = classmethod(SignInTests.tearDownClass.__func__)
+
+    def test_the_session_of_the_entry_is_handed_to_the_caller(self):
+        FakeRoom.authorized = False
+        jar = http.cookiejar.CookieJar()
+        vd.room_signin(self.base + "/room/r1?username=A", jar=jar)
+        self.assertEqual([c.name for c in jar], ["sid"])
+
+
+# ---------------------------------------------------------------- a school's webinar page whose live stream is a Kinescope broadcast
+KS_EMBED = "https://kinescope.io/embed/AbCdEfGh1234567890JkLm"
+KS_PAGE = ("<script>window.accountUserId = -1; webinar.subtype = 1; webinar.broadcastType = 6; webinar.id = 55;\n"
+           "window.webinarStreamViaVhBridge = false;\n"
+           "videoBroadcastWidget.loadWebinarVideoByStreamJwt('eyJh.eyJpZCI6NTV9.c2ln', false, false);\n"
+           "$videoBlockMain.initKinescopePlayer({ webinarId: 55, source: '" + KS_EMBED + "', isStarted: false });</script>")
+KS_MASTER = "https://live.example/on-air/a/b/master.m3u8"
+
+
+class KinescopeBroadcastTests(unittest.TestCase):
+    def test_the_players_address_is_read_from_the_webinar_page(self):
+        self.assertEqual(vd.gc_kinescope_source(KS_PAGE), KS_EMBED)
+
+    def test_a_page_that_streams_through_the_schools_video_service_is_left_alone(self):
+        self.assertEqual(vd.gc_kinescope_source(KS_PAGE.replace("ViaVhBridge = false", "ViaVhBridge = true")), "")
+
+    def test_a_page_with_no_broadcast_player_gives_nothing(self):
+        self.assertEqual(vd.gc_kinescope_source('<iframe src="' + KS_EMBED + '"></iframe>'), "")
+
+    def wait(self, answers, stop=None, players=None):
+        """answers: what the master address returns at each look; the media playlist is the one in the answer."""
+        stop = stop or threading.Event()
+        looks = list(answers)
+
+        def fetch(u):
+            if u == KS_MASTER:
+                a = looks.pop(0) if len(looks) > 1 else looks[0]
+                if isinstance(a, Exception):
+                    raise a
+                self.media = a[1]
+                return a[0].encode()
+            return self.media.encode()
+        resolve = players or (lambda: (KS_MASTER, "T"))
+        return vd.gc_wait_for_kinescope(KS_EMBED, "https://school.example/x", stop, fetch=fetch, resolve=resolve, interval=0.01)
+
+    MASTER = SEPARATE
+    PICTURE = "https://live.example/on-air/a/b/v/video.m3u8"
+    SOUND = "https://live.example/on-air/a/b/a/audio.m3u8"
+    EMPTY = ("#EXTM3U\n#EXT-X-VERSION:3\n", "")
+
+    def test_it_waits_while_nothing_is_on_air_then_gives_picture_and_sound(self):
+        live = (SEPARATE, playlist(7, 3))
+        got = self.wait([self.EMPTY, vd.HttpStatusError(404), (SEPARATE, "#EXTM3U\n"), live])
+        self.assertEqual(got, (self.PICTURE, self.SOUND, False, 0))
+
+    def test_on_air_at_the_first_look_means_the_beginning_may_be_missing(self):
+        self.assertEqual(self.wait([(SEPARATE, playlist(7, 3))]), (self.PICTURE, self.SOUND, True, 0))
+
+    def test_a_finished_recording_reports_its_whole_length(self):
+        self.assertEqual(self.wait([(SEPARATE, playlist(0, 3, endlist=True))])[3], 12.0)
+
+    def test_a_playlist_without_a_list_of_streams_is_taken_as_it_is(self):
+        self.assertEqual(self.wait([(playlist(0, 2), playlist(0, 2))])[:2], (KS_MASTER, ""))
+
+    def test_a_player_that_never_gives_a_stream_is_an_error_after_five_minutes_of_tries(self):
+        asked = []
+        with self.assertRaises(vd.RoomError) as c:
+            self.wait([self.EMPTY], players=lambda: asked.append(1))
+        self.assertEqual((c.exception.key, len(asked)), ("room_err_gc_nostream", 30))
+
+    def test_a_long_wait_survives_a_player_page_that_stops_answering(self):
+        answers = [(KS_MASTER, "T")]                              # works once, then the internet is gone for a long time
+        looks = [self.EMPTY] * 150 + [(SEPARATE, playlist(7, 3))]
+        got = self.wait(looks, players=lambda: answers.pop() if answers else None)
+        self.assertEqual(got[0], self.PICTURE)
+
+    def test_an_encrypted_broadcast_is_refused(self):
+        with self.assertRaises(vd.RoomError) as c:
+            self.wait([(SEPARATE, '#EXT-X-KEY:METHOD=SAMPLE-AES,URI="k"\n' + playlist(0, 2))])
+        self.assertEqual(c.exception.key, "room_err_enc")
+
+    def test_stop_ends_the_wait(self):
+        stop = threading.Event()
+        threading.Timer(0.05, stop.set).start()
+        self.assertIsNone(self.wait([self.EMPTY], stop=stop))
+
+
+@unittest.skipUnless(vd._find_ffmpeg(), "ffmpeg is not available")
+class KinescopeBroadcastEndToEnd(unittest.TestCase):
+    """The room worker on such a page: picture and sound are two live playlists, saved at the same time."""
+    tearDownClass = classmethod(SoundTests.tearDownClass.__func__)
+    _write = classmethod(SoundTests._write.__func__)
+    files, streams = SoundTests.files, SoundTests.streams
+
+    @classmethod
+    def setUpClass(cls):
+        SoundTests.setUpClass.__func__(cls)
+        with open(os.path.join(cls.web, "a", "audio.m3u8"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        first, second = [i for i, l in enumerate(lines) if l.startswith("#EXTINF")][:2]
+        cls._write("a/late.m3u8", "\n".join(lines[:first] + lines[second:]) + "\n")      # the sound begins 4 s later
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = {n: getattr(vd, n, None) for n in ("gc_read_page", "gc_wait_for_kinescope", "gc_wait_for_live", "gc_fetch",
+                                                        "LIVE_SOUND_GRACE")}
+        vd.LIVE_SOUND_GRACE = 1.0
+
+    def tearDown(self):
+        for n, f in self.saved.items():
+            setattr(vd, n, f)
+
+    def record(self, picture, sound, on_air=False):
+        self.asked, self.origins = [], set()
+
+        def wait(embed, referer, stop, **kw):
+            self.asked.append((embed, referer))
+            return self.base + picture, (self.base + sound) if sound else "", on_air, 0
+
+        def never(*a, **k):
+            raise AssertionError("the school's video service must not be asked")
+
+        def fetch(url, origin):
+            self.origins.add(origin)
+            status, body = vd._http(url)
+            if status != 200:
+                raise vd.HttpStatusError(status)
+            return body
+        vd.gc_read_page = lambda *a, **k: KS_PAGE
+        vd.gc_wait_for_kinescope, vd.gc_wait_for_live, vd.gc_fetch = wait, never, fetch
+        app = _RoomApp(self.dir)
+        app._room_worker_body("https://school.example/pl/webinar/show?id=55&view=1", app._room_stop)
+        return app
+
+    def first_sound_time(self, name):
+        r = subprocess.run([vd._find_ffmpeg(), "-hide_banner", "-i", os.path.join(self.dir, name), "-map", "0:a:0",
+                            "-af", "ashowinfo", "-frames:a", "1", "-f", "null", "-"], capture_output=True, text=True, errors="replace")
+        return float(re.search(r"pts_time:([\d.]+)", r.stderr)[1])
+
+    def test_one_mp4_with_picture_and_sound_and_the_sound_stays_at_its_own_time(self):
+        app = self.record("v/video.m3u8", "a/late.m3u8")
+        self.assertEqual(self.asked, [(KS_EMBED, "https://school.example/pl/webinar/show")], app.lines)
+        self.assertEqual(self.files(".mp4"), ["webinar 55.mp4"], app.lines)
+        video, audio, secs = self.streams("webinar 55.mp4")
+        self.assertEqual((video, audio), (True, True), app.lines)
+        self.assertAlmostEqual(self.first_sound_time("webinar 55.mp4"), 4.0, delta=0.5)
+        self.assertAlmostEqual(secs, 12.0, delta=0.8)
+        self.assertEqual(app.statuses[-1], ("ok", "st_room_done"), app.lines)
+        self.assertEqual(self.files(".ts"), [], app.lines)
+        self.assertEqual(self.origins, {"https://kinescope.io"})
+
+    def test_lost_sound_pieces_are_reported_without_a_false_length_warning(self):
+        with open(os.path.join(self.web, "a", "audio.m3u8"), encoding="utf-8") as f:
+            text = f.read()
+        pieces = [l for l in text.splitlines() if l.startswith("#EXT-X-MAP") or (l and not l.startswith("#"))]
+        gap = text.replace("#EXT-X-ENDLIST", "#EXTINF:4.0,\ngone.m4s\n#EXT-X-ENDLIST")       # one piece the server does not have
+        self.assertTrue(pieces)
+        self._write("a/gap.m3u8", gap)
+        app = self.record("v/video.m3u8", "a/gap.m3u8")
+        self.assertEqual(app.statuses[-1], ("warn", "st_room_done_skipped"), app.lines)
+        self.assertFalse(any("WARNING: file length" in str(l) for l in app.lines), app.lines)
+
+    def test_a_broadcast_that_has_been_running_for_hours_gives_a_normal_mp4(self):
+        for sub, args, name in (("late_v", ["-f", "lavfi", "-i", "testsrc=size=160x120:rate=25", "-t", "12", "-c:v", "libx264",
+                                            "-pix_fmt", "yuv420p", "-g", "50"], "video.m3u8"),
+                                ("late_a", ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "12", "-c:a", "aac"],
+                                 "audio.m3u8")):
+            os.makedirs(os.path.join(self.web, sub), exist_ok=True)
+            subprocess.run([vd._find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y"] + args +
+                           ["-output_ts_offset", "36000", "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod",
+                            "-hls_segment_type", "fmp4", "-movflags", "+frag_keyframe", name],
+                           cwd=os.path.join(self.web, sub), check=True)
+        app = self.record("late_v/video.m3u8", "late_a/audio.m3u8")
+        self.assertEqual(app.statuses[-1], ("ok", "st_room_done"), app.lines)
+        video, audio, secs = self.streams("webinar 55.mp4")
+        self.assertEqual((video, audio), (True, True), app.lines)
+        self.assertAlmostEqual(secs, 12.0, delta=0.8)
+        self.assertLess(self.first_sound_time("webinar 55.mp4"), 1.0)
+
+    def test_a_broadcast_with_the_sound_inside_needs_no_second_file(self):
+        app = self.record("m/muxed.m3u8", "")
+        self.assertEqual(self.streams("webinar 55.mp4")[:2], (True, True), app.lines)
+
+    def test_joining_late_is_said(self):
+        app = self.record("v/video.m3u8", "a/audio.m3u8", on_air=True)
+        self.assertEqual(app.statuses[-1], ("warn", "st_room_done_late"), app.lines)
+
+    def test_if_the_sound_cannot_be_saved_the_video_is_never_called_done(self):
+        app = self.record("v/video.m3u8", "a/missing.m3u8")
+        self.assertEqual(app.statuses[-1], ("warn", "st_room_done_noaudio"), app.lines)
+        self.assertEqual(self.files(".ts"), ["webinar 55.ts"], app.lines)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 ===============================================================
-  UNIVERSAL VIDEO DOWNLOADER                       version 9.31
+  UNIVERSAL VIDEO DOWNLOADER                       version 9.33
   Saves videos from the internet to your computer, in 480p
 ===============================================================
 
@@ -822,10 +822,12 @@ broadcast while it runs and turn it into an MP4 file for you.
   * Which part you get, by kind of room: Rutube room: the
     whole broadcast. VK room: only the last half minute, then
     the program waits for VK's full recording. School live
-    page: the last minute or two. School pre-recorded video:
-    the whole video. Whichever it is, press "Start recording"
-    BEFORE the webinar begins. The raw ".ts" file is the
-    unfinished copy that the program writes while recording.
+    page: the last minute or two. School pre-recorded video,
+    or a room that plays a video from its own storage: the
+    whole video. Whichever it is, press "Start recording"
+    BEFORE the webinar begins (after the end a room no longer
+    shows its video). The raw ".ts" file is the unfinished
+    copy that the program writes while recording.
   * The program needs its helper module (FFmpeg) for the MP4.
     In the Setup version it is already inside.
   * The program uses the personal part of the link only to
@@ -842,10 +844,12 @@ broadcast while it runs and turn it into an MP4 file for you.
     enough for about 2 h of webinar (the recording, and then
     the MP4). If the webinar is longer, press No and free some
     space. Record anyway?" Free some space first if you can.
-  * Rooms whose video comes from Rutube, VK or Kinescope are
-    supported (VK since version 9.27, tried on a real live
-    broadcast; Kinescope since 9.29, tried on a real room that
-    played a recording of 2 h 43 min).
+  * Rooms whose video comes from Rutube, VK, Kinescope or
+    the room's own storage are supported (VK since version
+    9.27, tried on a real live broadcast; Kinescope since
+    9.29, tried on a real room that played a recording of
+    2 h 43 min; the room's own storage since 9.33, not yet
+    recorded from a real room by the program itself).
     A room that plays a recording can be saved whole, from
     its start, even if you press the button late. Such a
     Kinescope recording sends its sound as a separate track:
@@ -853,8 +857,9 @@ broadcast while it runs and turn it into an MP4 file for you.
     puts them together (the extra file ends with "(sound).ts"
     and is removed when the MP4 is checked). A whole real
     recording of 2 h 43 min was saved with picture and sound
-    (version 9.29). A RUNNING broadcast that sends its sound
-    separately cannot be recorded: the program says so.
+    (version 9.29). In such a room a RUNNING broadcast that
+    sends its sound separately cannot be recorded: the program
+    says so.
     If your link has no name and e-mail in it (the room asks
     for them in its own form), press the button "The school asks for your name?" on this page, type both (and
     a phone number only if the form asks for it), tick the box
@@ -895,6 +900,13 @@ button "Record a webinar room" works for it.
   4. When it is finished, you get an MP4 file. Its name is
      "webinar" and the number from the link.
 
+If you paste such a link on the main screen (or on "Several
+videos") and the page shows a broadcast or a scheduled
+recording, the program does not download it there. It says
+"This is a webinar page" and, on the main screen, shows a
+button "Record a webinar" that opens the right page with your
+link already in it (new in 9.33).
+
 Many schools do not broadcast live: the "live" webinar is a
 video recording that their page plays at a fixed time. The
 program takes the whole video from its very beginning, even
@@ -934,6 +946,10 @@ holds no broadcast address. Two ways:
      the form to that school, as
      your browser does. Then press "Start recording". Your
      name and e-mail are not saved by the program.
+     Some pages show the webinar without any entry. Then the
+     program sends nothing, closes this window, opens "Record a
+     webinar" with your link in it and says "This page needs no
+     entry": press "Start recording".
      The program sends the form the way the school's page does:
      with the school's request signature, and with the school's
      consent boxes (offer, personal data) ticked - your own tick
@@ -966,6 +982,15 @@ holds no broadcast address. Two ways:
 How long a login lasts is decided by the school. If the
 program says again that the page holds no broadcast
 address, repeat A or B.
+
+BROADCASTS SHOWN BY A KINESCOPE PLAYER (new in 9.33). Some
+schools show a live webinar in a Kinescope player. The program
+saves the picture and the sound at the same time and puts them
+together at the end. Press "Start recording" before the webinar
+begins. When no more video arrives for 15 minutes the program
+ends the recording by itself; you may also press "Stop and
+save". NOT YET TRIED on a real running broadcast of this kind:
+play the saved file and check that it has sound.
 
 TESTED: the recording of live webinars of one school (three
 hours each) worked. For VK: the program's own functions were
@@ -1068,6 +1093,12 @@ press "Paste link"."
 You see: "What you copied is not a web address."
   -> Do this: copy the address from the bar at the top of the
      browser.
+
+You see: "This is a webinar page. Open "Record a webinar" ..."
+  -> Do this: press the button "Record a webinar" next to the
+     message (or choose it in the left menu and paste the link),
+     then press "Start recording". For a live webinar: before it
+     begins.
 
 You see: "This address is not a video page, or this website is
 not supported."
@@ -1292,8 +1323,8 @@ below are general guidance, not legal advice.
     download engine catches up (usually within days). Closing
     and opening the program the next day often fixes it.
   * Windows only. There is no version for Mac or Linux.
-  * Webinar rooms: rooms whose video comes from Rutube, VK
-    or Kinescope,
+  * Webinar rooms: rooms whose video comes from Rutube, VK,
+    Kinescope or the room's own storage,
     and school webinar pages (/pl/webinar/show). Only while
     you keep the window open and the
     computer awake. It cannot record a room whose

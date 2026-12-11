@@ -75,6 +75,26 @@ for lang in ("ru", "en"):
         if not ok:
             bad += 1
         print(f"status  {lang} {key:26} {app.winfo_width()}x{app.winfo_height()}  spare {spare:4} px  {'ok' if ok else 'CLIPPED'}")
+    # The texts that send the user to "Record a webinar", on the pages where they appear (added 2026-12-01).
+    for page, key in (("main", "d_webinar"), ("scan", "scan_webinar"), ("room", "enter_not_needed")):
+        app._show(page)
+        if page == "main":
+            app._set_status("warn", key, action="room")
+            app._url_state = ("fail", key, "warn")
+            app._render_url_info()
+        elif page == "scan":
+            app._set_scan_info(key)
+        else:
+            app._set_status("ok", key)
+        app.update()
+        app.update_idletasks()
+        spare = app._body.winfo_height() - app._pages[page].winfo_reqheight()
+        ok = spare >= SPARE_MIN
+        if not ok:
+            bad += 1
+        print(f"9.33    {lang} {key:26} {app.winfo_width()}x{app.winfo_height()}  spare {spare:4} px  {'ok' if ok else 'CLIPPED'}")
+    app._url_state = None
+    app._render_url_info()
 app.destroy()
 print("pages clipped:", bad)
 sys.exit(1 if bad else 0)

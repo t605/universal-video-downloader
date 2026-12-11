@@ -18,7 +18,7 @@
 ║      --dir "<folder>"    where to save (default: Downloads)          ║
 ║      --insecure          skip certificate checks (last resort)       ║
 ║                                                                      ║
-║  Also: records webinar rooms (Bizon365: Rutube or VK video) to MP4.  ║
+║  Also: records webinar rooms and school webinar pages to MP4.        ║
 ║  Supports 1,700+ sites. Known-tricky ones handled explicitly:        ║
 ║      VK / vkvideo.ru   session cookie lives on vk.com only, so the   ║
 ║                        session is copied across all VK domains and   ║
@@ -39,7 +39,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 APP_NAME = "Universal Video Downloader"
-APP_VER  = "9.31"
+APP_VER  = "9.33"
 
 def _scrub_url(m) -> str:
     """An address without anything that identifies or logs in the user: no name:password@, no ?query, no #fragment,
@@ -1181,6 +1181,8 @@ def school_enter_room(page_url, name, email, timeout=30, allow_http=False, phone
             return saved()
         m = re.search(r'<form\b[^>]*\baction="([^"]*block-public/process[^"]*)"[^>]*>(.*?)</form>', html, re.S)
         if not m:
+            if is_gc_webinar_link(page_url) and gc_is_broadcast_page(html):
+                raise LoginError("enter_not_needed")     # the page shows its broadcast without any entry
             raise LoginError("enter_err_form")
         action = urllib.parse.urljoin(final, _h.unescape(m.group(1)))
         if not safe_school_address(action, host, allow_http):
@@ -1519,6 +1521,64 @@ def gc_live_refresh(jwt: str, origin: str, post=None, get=None):
     return _first_live_playlist(pls, get) or None
 
 
+def gc_kinescope_source(page: str) -> str:
+    """The Kinescope player a school's webinar page uses for its broadcast ('' if it uses something else). Such a page also
+    holds a token for the school's video service, but that service knows nothing about the broadcast and answers "nothing
+    on air" for ever (found 2026-12-01)."""
+    if re.search(r"webinarStreamViaVhBridge\s*=\s*true", page):
+        return ""
+    m = re.search(r"""\bsource\s*:\s*['"](https://kinescope\.io/embed/[A-Za-z0-9_-]+)['"]""", page)
+    return m.group(1) if m else ""
+
+
+def gc_is_broadcast_page(page: str) -> bool:
+    """True when a school's webinar page shows a broadcast that only "Record a webinar" can save: a Kinescope broadcast, a
+    stream of the school's video service, or a recording played on a schedule. The ordinary download must not take it."""
+    return bool(gc_kinescope_source(page) or gc_viewer_jwt(page) or re.search(r"webinar\.subtype\s*=\s*2\b", page))
+
+
+def gc_wait_for_kinescope(embed: str, referer: str, stop, interval: float = 10.0, fetch=None, resolve=None):
+    """Wait until a Kinescope broadcast is on air. Returns (picture playlist, separate sound playlist or '', on air at the
+    first look, whole length in seconds if it is a finished recording else 0), or None if `stop` was set first.
+    RoomError('room_err_gc_nostream') if the player never gives a stream address (30 tries, five minutes; once it has given
+    one, the wait goes on through any trouble), ('room_err_enc') if protected."""
+    get = fetch or (lambda u: gc_fetch(u, "https://kinescope.io"))
+    resolve = resolve or (lambda: kinescope_stream(embed, referer))
+    master, first, no_player, looks = "", True, 0, 0
+    while not stop.is_set():
+        looks += 1
+        if not master or looks % 30 == 0:         # a later broadcast may come under a new address
+            got = resolve()
+            if got:
+                master = got[0]
+            elif not master:
+                no_player += 1
+                if no_player >= 30:
+                    raise RoomError("room_err_gc_nostream")
+                stop.wait(interval)
+                continue
+        try:
+            text = get(master).decode("utf-8", "replace")
+            picture = hls_best_variant(text, master) or (master if "#EXTINF" in text else "")
+            if picture:
+                media = text if picture == master else get(picture).decode("utf-8", "replace")
+                info = hls_parse(media, picture)
+                if info["encrypted"]:
+                    raise RoomError("room_err_enc")
+                if info["segments"]:
+                    side = hls_variant_audio(text, master, picture) if picture != master else ""
+                    whole = sum(s[2] for s in info["segments"]) if info["endlist"] else 0
+                    return picture, side, first, whole
+            first = False                         # we looked and nothing was on air: we are in time
+        except RoomError:
+            raise
+        except Exception as e:                    # nothing on air yet, or no connection for a moment: the wait goes on
+            if server_answered(e):                # the server answered "not here": we looked, we are in time
+                first = False
+        stop.wait(interval)
+    return None
+
+
 # ── school "auto-webinar" (a recording that the school plays on a schedule, GetCourse webinar.subtype = 2) ──
 # Found 2026-11-17 on a real school: the page opens a Socket.IO channel (hosts/path/ids are in the page),
 # joins `public_auto_<id>_<launch>` and asks `initAutoWebinar`; the answer is an 'update' event with
@@ -1695,12 +1755,13 @@ def gc_auto_playlist(segs) -> str:
     return "\n".join(out + ["#EXT-X-ENDLIST", ""])
 
 
-def room_signin(link: str):
+def room_signin(link: str, jar=None):
     """Sign in the way the room page does (POST authorize, then loadInitData).
     Returns (room address, connection values from the room). The viewer's name,
-    e-mail and phone come from the link itself and are never logged."""
+    e-mail and phone come from the link itself and are never logged.
+    `jar` (a CookieJar, optional) receives the room's session: a video from the room's own storage needs it."""
     room, q = room_split_link(link)
-    jar = http.cookiejar.CookieJar()
+    jar = http.cookiejar.CookieJar() if jar is None else jar
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     op.addheaders = [("User-Agent", UA)]
 
@@ -1934,7 +1995,8 @@ def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_
     return min(fmts, key=lambda f: (f.get("height") or 10 ** 6, f.get("tbr") or 10 ** 6))["url"]
 
 
-VK_FULL_WAIT_MIN = 240         # (owner's decision 2026-11-20: VK needed 3 h 20 min to publish the full recording) how long (minutes) a finished VK broadcast is waited for the platform's full recording
+LIVE_SOUND_GRACE = 30.0        # a live broadcast with separate sound: how long the sound may still arrive after the picture has ended
+VK_FULL_WAIT_MIN = 240        # (owner's decision 2026-11-20: VK needed 3 h 20 min to publish the full recording) how long (minutes) a finished VK broadcast is waited for the platform's full recording
 
 
 def vk_full_recording_url(ref: str, min_seconds: float, cookiefile: str = "", margin: float = 30.0):
@@ -1980,11 +2042,45 @@ def vk_wait_for_full(ref, min_seconds, stop, resolve=None, max_wait=VK_FULL_WAIT
     return None
 
 
-def stream_from_setting(video_type: str, ref: str, fetch=None, vk_resolve=None, referer: str = "") -> str:
-    """The room's video setting -> an HLS playlist address. Rutube (live), VK (through yt-dlp) and
-    direct .m3u8 addresses; other kinds raise RoomError('room_err_type')."""
+def is_disk_setting(ref) -> bool:
+    """A video kept in the webinar room's own storage: "disk: <video>|<folder>"."""
+    return bool(re.match(r"\s*disk\s*:", str(ref or ""), re.I))
+
+
+def bizon_disk_stream(ref: str, room: str, roomid: str, jar, timeout: float = 30.0) -> str:
+    """"disk: <video>|<folder>" (found 2026-11-30, video type "other") -> the video's playlist address.
+    The room answers <room server>/room/*/stream/diskfile/<room id>?v=<video> (the asterisk is part of the address) with a
+    redirect to its player page; that page's own address says where the video lies. `jar` = the session of our entry."""
+    m = re.match(r"\s*disk\s*:\s*([A-Za-z0-9_-]{6,})\s*(?:\||$)", ref or "", re.I)
+    if not m or not roomid:
+        raise RoomError("room_err_stream")
+    p = urllib.parse.urlsplit(room)
+    url = "%s://%s/room/*/stream/diskfile/%s?v=%s" % (p.scheme, p.netloc,
+                                                      urllib.parse.quote(str(roomid), safe=":"), m.group(1))
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    try:
+        with op.open(urllib.request.Request(url, headers={"User-Agent": UA, "Referer": room}), timeout=timeout) as r:
+            player = urllib.parse.urlsplit(r.geturl())
+    except (OSError, ValueError):
+        raise RoomError("room_err_stream")
+    q = dict(urllib.parse.parse_qsl(player.query))
+    path = q.get("nimble_path", "")
+    # the player's own defaults for a missing server / domain
+    host = "%s.%s" % (q.get("server") or "s1", q.get("streamBaseDomain") or "stream.bizon365.ru")
+    if (not player.path.endswith("/player/bizon/live.html")             # e.g. the "not signed in" page
+            or not re.fullmatch(r"/[\w./:%-]+", path) or ".." in path
+            or not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", host, re.I)):
+        raise RoomError("room_err_stream")
+    return "https://%s%s/playlist.m3u8" % (host, path)
+
+
+def stream_from_setting(video_type: str, ref: str, fetch=None, vk_resolve=None, referer: str = "", disk=None) -> str:
+    """The room's video setting -> an HLS playlist address. Rutube (live), VK (through yt-dlp), Kinescope,
+    the room's own storage (`disk(ref)`) and direct .m3u8 addresses; other kinds raise RoomError('room_err_type')."""
     fetch = fetch or (lambda u: _http(u)[1].decode("utf-8", "replace"))
     ref = (ref or "").strip()
+    if disk and is_disk_setting(ref):
+        return disk(ref)
     if ref.startswith("//"):
         ref = "https:" + ref
     if ".m3u8" in ref:
@@ -2615,6 +2711,9 @@ T = {
     enter_busy="Entering - this can take up to about a minute. Please wait...",
     enter_err_empty="Fill in the web address (it starts with https://) and your name (and a correct e-mail, if you type one), and tick the box.",
     enter_room_in_link="Your details are now in the room link. Press “Start recording”.",
+    enter_not_needed="This page needs no entry, so nothing was sent. On “Record a webinar” press “Start recording”.",
+    d_webinar="This is a webinar page. Open “Record a webinar” and press “Start recording” (for a live webinar: before it begins).",
+    scan_webinar="This is a webinar page, not a list of videos. Open “Record a webinar” and paste the link there.",
     enter_err_form="This page shows no entry form. If you are already inside in your browser, use a login file instead (“Log in to websites”: add-on, log in, “Export”).",
     enter_err_fail="The school did not let the program in. Check the name and the address and try once more. If it fails again, add a login file or ask your helper.",
     enter_err_registered="The school accepted the form, but you are not logged in. It may have sent you an e-mail. Press “Cancel”, open “Log in to websites”: password or login file.",
@@ -2859,6 +2958,9 @@ T = {
     enter_busy="Выполняется вход — это может занять до минуты. Подождите...",
     enter_err_empty="Заполните адрес (он начинается с https://) и имя (и верную почту, если пишете её) и поставьте галочку.",
     enter_room_in_link="Ваши данные вставлены в ссылку комнаты. Нажмите «Начать запись».",
+    enter_not_needed="Этой странице вход не нужен, поэтому ничего не отправлено. В «Записать вебинар» нажмите «Начать запись».",
+    d_webinar="Это страница вебинара. Откройте «Записать вебинар» и нажмите «Начать запись» (прямой эфир — до его начала).",
+    scan_webinar="Это страница вебинара, а не список видео. Откройте «Записать вебинар» и вставьте ссылку там.",
     enter_err_form="На этой странице нет формы входа. Если в браузере вы уже внутри, используйте файл входа («Вход на сайты»: дополнение, вход на сайт, «Export»).",
     enter_err_fail="Школа не пустила программу. Проверьте имя и адрес и попробуйте ещё раз. Если снова не выйдет, добавьте файл входа или позовите помощника.",
     enter_err_registered="Школа приняла форму, но вход не выполнен. Возможно, она прислала письмо. Нажмите «Отмена», откройте «Вход на сайты»: пароль или файл входа.",
@@ -3686,12 +3788,22 @@ class App(tk.Tk):
     def _actions(self):
         return {"folder":  (self.t("open_folder"), lambda: self._open_folder(self._open_dir or self._dl_dir)),
                 "cookies": (self.t("nav_cookies"), lambda: self._show("cookies")),
+                "room":    (self.t("nav_i_room"), self._to_room),
                 "login":   (self.t("act_login"), self._open_login),
                 "update":  (self.t("act_update"), self._force_update),
                 "ffmpeg":  (self.t("act_install"), self._install_ffmpeg),
                 "details": (self.t("nav_details"), lambda: self._show("details")),
                 "convfolder": (self.t("open_folder"), lambda: self._open_folder(
                     os.path.dirname(self._last_conv) if self._last_conv else self._dl_dir))}
+
+    def _to_room(self):
+        """The "Record a webinar" button under a webinar link: that page, with the link already in its box."""
+        link = self._url_var.get().strip()
+        if is_gc_webinar_link(link) and not self._running:
+            self._room_var.set(link)
+        self._show("room")
+        if not self._running:
+            self._set_status("idle", self._idle_key())
 
     def _set_status(self, kind, key, action=None, sub="", **kw):
         """The one place the user reads what is happening. Stored as keys, so it
@@ -4111,6 +4223,14 @@ class App(tk.Tk):
                     post(lambda: done(path))
 
             def failed(e):
+                if e.args[0] == "enter_not_needed" and not self._running:    # nothing was sent: go to where it is recorded
+                    busy[0] = False                      # (during another job the window stays and shows the same words)
+                    self._log(f"{host}: this webinar page needs no entry; nothing was sent", "info")
+                    if alive(): d.destroy()
+                    self._room_var.set(site)
+                    self._show("room")
+                    self._set_status("ok", "enter_not_needed")
+                    return
                 self._log(f"Entering the room of {host} failed: {e.args[0]} {e.detail or e.info}", "warn")
                 busy[0] = False
                 if alive():
@@ -4324,6 +4444,8 @@ class App(tk.Tk):
         """Map an error to (message key, 'warn'|'err', action) for the user.
         The raw error goes to the log for the helper."""
         e = clean(err).lower()
+        if "webinar broadcast page" in e:
+            return "d_webinar", "warn", "room"
         if "page needs to be reloaded" in e or "unplayable" in e:
             return "d_youtube", "warn", "update"
         if "could not copy" in e or "cookie database" in e:
@@ -4469,9 +4591,14 @@ class App(tk.Tk):
 
     def _url_fail(self, err):
         self._url_checking = False
-        key, tag, _ = self._diagnose(err)
+        key, tag, action = self._diagnose(err)
         self._log(f"Link check failed: {clean(err)[:200]}", "warn")
         self._url_state = ("fail", key, tag); self._render_url_info()
+        if not self._running:
+            if action == "room":                    # a webinar page: the way there is offered as soon as the link is checked
+                self._set_status(tag, key, action=action)
+            elif self._status_state[1] == "d_webinar":
+                self._set_status("idle", self._idle_key())
 
     def _hook(self, d):
         """yt-dlp progress — runs in the worker thread, so only post to the GUI."""
@@ -4620,6 +4747,29 @@ class App(tk.Tk):
         self._room_buttons(True)
         self._prog.set(0); self._set_status("busy", "st_room_converting")
 
+    def _record_beside(self, playlist, path, stop, say, fetch, how):
+        """Record the separate sound track of a running broadcast while the picture is recorded. Returns finish(grace): wait up
+        to `grace` seconds for the sound to end by itself, then stop it; gives its result (segments, failed, skipped)."""
+        own, result = threading.Event(), {"segments": 0, "failed": 0, "skipped": 0}
+
+        def run():
+            try:
+                result.update(RoomRecorder(playlist, path, own, log=lambda m: say("   [sound] " + m.strip()), fetch=fetch,
+                                           idle_end=how.get("idle_end", 180.0)).run())
+            except Exception as e:                  # the picture goes on; the final message says there is no sound
+                say(f"   The sound track failed: {clean(getattr(e, 'key', '') or str(e))[:150]}", "warn")
+        job = threading.Thread(target=run, daemon=True)
+        job.start()
+
+        def finish(grace):
+            end = time.time() + grace
+            while job.is_alive() and time.time() < end and not stop.is_set():
+                job.join(0.2)
+            own.set()
+            job.join(60)
+            return result
+        return finish
+
     def _room_done_note(self, res, length_ok, real):
         """How the recording ended -> (status kind, wording key, values)."""
         t = fmt_hms(real or res["seconds"])
@@ -4628,7 +4778,8 @@ class App(tk.Tk):
             if getattr(self, "_late_start", False):
                 return "warn", "st_room_done_late_gaps", {"t": t}
             return "warn", "st_room_done_cut", {"t": t, "total": fmt_hms(total or res["seconds"])}
-        lost = res["failed"] + (res.get("skipped") or 0)      # pieces that failed + pieces the playlist dropped before we got them
+        # pieces that failed + pieces the playlist dropped before we got them (picture, and a separate live sound)
+        lost = res["failed"] + (res.get("skipped") or 0) + (res.get("sound_lost") or 0)
         if getattr(self, "_late_start", False) and (lost or not length_ok or res["reason"] == "stalled"):
             return "warn", "st_room_done_late_gaps", {"t": t}  # the missing beginning is never left out of the message
         if lost:
@@ -4740,6 +4891,7 @@ class App(tk.Tk):
         first = {}                                          # what VK said about the video when the recording started
         gc_live = None                                      # refresh function of a school's live stream (video service)
         sound_url = sound = ""                              # a recorded video whose sound is a separate playlist / its file
+        live_sound, kinescope_live = "", False              # a running broadcast whose sound is a separate playlist
         try:
             fetch = None
             if is_gc_webinar_link(link):                       # a school's own webinar page (GetCourse)
@@ -4762,6 +4914,23 @@ class App(tk.Tk):
                     text = gc_auto_playlist(segs).encode()
                     url = GC_AUTO_URL
                     fetch = lambda u, o=origin, t=text: t if u == GC_AUTO_URL else gc_fetch(u, o)
+                elif gc_kinescope_source(page):                    # the school's broadcast is shown by a Kinescope player
+                    say("   Webinar page read (the school's live stream is a Kinescope broadcast)")
+                    got = gc_wait_for_kinescope(gc_kinescope_source(page), referer_for(link), stop)
+                    if got is None:
+                        self.after(0, lambda: self._room_end("st_room_cancel")); return
+                    url, side, on_air_at_first, whole = got
+                    fetch = lambda u: gc_fetch(u, "https://kinescope.io")
+                    if whole:
+                        self._room_vod_total = whole
+                        say(f"   The page plays a finished recording ({fmt_hms(whole)}): it is saved from its very start", "info")
+                        sound_url = side
+                    else:
+                        say("   On air")
+                        live_sound, kinescope_live = side, True
+                        if on_air_at_first:
+                            self._late_start = True
+                            say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
                 elif gc_viewer_jwt(page):                          # live through the school's video service
                     jwt = gc_viewer_jwt(page)
                     say("   Webinar page read (the school's live stream goes through its video service)")
@@ -4783,7 +4952,8 @@ class App(tk.Tk):
                     say("   On air")
                     fetch = lambda u, o=origin: gc_fetch(u, o)
             else:
-                room, init = room_signin(link)
+                session = http.cookiejar.CookieJar()
+                room, init = room_signin(link, jar=session)
                 say("   Signed in to the room")
                 if stop.is_set():                              # Stop was pressed while signing in
                     self.after(0, lambda: self._room_end("st_room_cancel")); return
@@ -4796,7 +4966,9 @@ class App(tk.Tk):
                 vt, ref, title = got
                 say(f"   On air. Video type: {vt or '(none)'}")
                 self._late_start = bool(join.get("on_air_at_join"))
-                if self._late_start and (vt or "").lower() not in ("ks", "kinescope"):
+                kinescope = (vt or "").lower() in ("ks", "kinescope")
+                stored = kinescope or is_disk_setting(ref)       # may be an ordinary recording: looked at before saying "late"
+                if self._late_start and not stored:
                     say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
                 _p = urllib.parse.urlparse(str(ref))           # no query string, and never the part after the first comma (VK access hash)
                 say("   Video setting from the room: " +
@@ -4805,9 +4977,11 @@ class App(tk.Tk):
                     say("   Asking VK for the video address...")
                 url = stream_from_setting(
                     vt, ref, vk_resolve=lambda r: vk_stream_url(r, self._cookie_file_for(vk_page_url(r)) or "", info_out=first),
-                    referer=origin + "/")
-                if (vt or "").lower() in ("ks", "kinescope"):
-                    fetch = lambda u: gc_fetch(u, "https://kinescope.io")  # its pieces: Referer / Origin as the real player sends
+                    referer=origin + "/",
+                    disk=lambda r: bizon_disk_stream(r, room, init.get("roomid"), session))
+                if stored:
+                    player = "https://kinescope.io" if kinescope else origin
+                    fetch = lambda u, o=player: gc_fetch(u, o)           # its pieces: Referer / Origin as the real player sends
                     try:                                                 # a recording (a playlist with an end) is taken whole, from its start
                         mtext = fetch(url).decode("utf-8", "replace")
                         murl = hls_best_variant(mtext, url) or url
@@ -4863,10 +5037,39 @@ class App(tk.Tk):
             if gc_live:                                    # school live stream: the address is asked for again like VK's
                 renew = dict(refresh=gc_live, refresh_every=20 * 60.0, idle_end=15 * 60.0)
                 self._room_idle_min = 15
-            rec = RoomRecorder(url, out, stop, log=say, fetch=fetch,
-                               waiting=lambda on: self.after(0, lambda: self._room_net_wait(on)),
-                               progress=lambda n, s, f: self.after(0, lambda: self._room_progress(s)), **renew)
-            res = rec.run()
+            if kinescope_live:                             # a pause in the broadcast does not end the recording
+                renew = dict(idle_end=15 * 60.0)
+                self._room_idle_min = 15
+            side_job = None
+            if live_sound:                                 # picture and sound of a running broadcast are saved side by side
+                sound = unique_path(self._dl_dir, os.path.splitext(os.path.basename(out))[0] + " (sound)", ".ts")
+                say("   The sound is a separate track: picture and sound are saved at the same time")
+                side_job = self._record_beside(live_sound, sound, stop, say, fetch, renew)
+            try:
+                rec = RoomRecorder(url, out, stop, log=say, fetch=fetch,
+                                   waiting=lambda on: self.after(0, lambda: self._room_net_wait(on)),
+                                   progress=lambda n, s, f: self.after(0, lambda: self._room_progress(s)), **renew)
+                res = rec.run()
+            except BaseException:
+                if side_job:
+                    side_job(0)                            # the sound stops with the picture
+                raise
+            if side_job:
+                got_sound = side_job(LIVE_SOUND_GRACE if res["reason"] == "endlist" else 0)
+                if not got_sound["segments"]:
+                    say("   The sound track could not be saved", "warn")
+                    try: os.remove(sound)
+                    except OSError: pass
+                    sound = ""
+                else:
+                    lost = got_sound["failed"] + got_sound.get("skipped", 0)
+                    if res["reason"] == "endlist" and got_sound.get("reason") != "endlist":
+                        lost += 1                          # the picture is complete, the sound had to be cut off
+                    if lost:
+                        say(f"   The sound is not complete ({got_sound['failed']} piece(s) failed, "
+                            f"{got_sound.get('skipped', 0)} dropped, ended: {got_sound.get('reason')})", "warn")
+                        # said in the final message, but not part of the picture's expected length
+                        res["sound_lost"] = lost
             # A VK broadcast that ended and whose beginning is missing (we came late, or pieces were dropped): VK publishes the
             # whole broadcast as a normal video a while after the end. Wait for it, record it and keep it instead of the partial one.
             # Any problem in this block must never cost the partial recording: it is logged and the MP4 is made as usual.
@@ -5038,21 +5241,29 @@ class App(tk.Tk):
             if getattr(self, "_closing", False):
                 break
             two = ["-i", sound] if sound else []
-            cmd = [ff, "-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1",
+            # two files of one broadcast: their own time stamps say what belongs together (a live sound track may begin a
+            # few seconds earlier or later than the picture), so they are kept and only shifted together to start at zero
+            keep = ["-copyts"] if sound else []
+            cmd = [ff, "-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1", *keep,
                    "-i", src, *two, "-map", "0:v:0?", "-map", "1:a:0" if sound else "0:a:0?", "-c:v", "copy", *audio,
-                   *(["-shortest"] if sound else []), "-movflags", "+faststart", "-f", "mp4", "-y", tmp]
+                   *(["-shortest", "-avoid_negative_ts", "make_zero"] if sound else []),
+                   "-movflags", "+faststart", "-f", "mp4", "-y", tmp]
             try:
                 import tempfile
                 ef = tempfile.TemporaryFile()                  # a full stderr pipe would stop ffmpeg and hang the loop below
                 p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=ef,
                                      text=True, errors="replace", creationflags=NO_WINDOW)
                 self._conv_proc, self._conv_tmp = p, tmp
+                shift = None                               # kept time stamps of a live broadcast may start at hours, not zero
                 for line in p.stdout:
                     if total and line.startswith(("out_time_us=", "out_time_ms=")):
                         try:
-                            pct = min(99, int(int(line.split("=")[1]) / 1e6 * 100 / total))
+                            at = int(line.split("=")[1]) / 1e6
                         except ValueError:
                             continue
+                        if shift is None:
+                            shift = at if at > total * 1.5 else 0.0
+                        pct = max(0, min(99, int((at - shift) * 100 / total)))
                         if time.time() - last > 0.4:
                             last = time.time()
                             self.after(0, lambda v=pct: self._conv_progress(v))
@@ -5141,26 +5352,27 @@ class App(tk.Tk):
                 return p
         return first or self._auto_cookie
 
+    def _page_html(self, page_url):
+        """The text of a page, fetched with this site's cookies: course pages show their
+        players only to a logged-in user. '' if it cannot be read (logged)."""
+        hdrs = {"User-Agent": UA}
+        ck = self._cookie_file_for(page_url)
+        if ck and os.path.isfile(ck):
+            h = cookie_header_for(ck, page_url)
+            if h:
+                hdrs["Cookie"] = h
+        try:
+            req = urllib.request.Request(page_url, headers=hdrs)
+            with open_url(req, 25, self._ssl_ctx()) as r:
+                return r.read().decode("utf-8", errors="ignore")
+        except Exception as e:
+            self.after(0, lambda err=clean(e)[:160]:
+                       self._log(f"   Could not read the page: {err}", "warn"))
+            return ""
+
     def _find_embeds(self, page_url):
-        """Players in a page the extractors don't know (see find_players).
-        The page is fetched with this site's cookies: course pages show their
-        players only to a logged-in user. A failed fetch is logged."""
-        def fetch():
-            hdrs = {"User-Agent": UA}
-            ck = self._cookie_file_for(page_url)
-            if ck and os.path.isfile(ck):
-                h = cookie_header_for(ck, page_url)
-                if h:
-                    hdrs["Cookie"] = h
-            try:
-                req = urllib.request.Request(page_url, headers=hdrs)
-                with open_url(req, 25, self._ssl_ctx()) as r:
-                    return find_players(r.read().decode("utf-8", errors="ignore"))
-            except Exception as e:
-                self.after(0, lambda err=clean(e)[:160]:
-                           self._log(f"   Could not read the page: {err}", "warn"))
-                return []
-        return self._cached(("page", page_url), fetch)
+        """Players in a page the extractors don't know (see find_players)."""
+        return self._cached(("page", page_url), lambda: find_players(self._page_html(page_url)))
 
     def _resolve_player(self, target, referer):
         """(address, title) to give yt-dlp for a player address. The one place
@@ -5192,6 +5404,8 @@ class App(tk.Tk):
         if "kinescope.io/embed/" in url:                 # a player address pasted directly
             embs, ref = [(url, "kinescope")], None
         else:
+            if is_gc_webinar_link(url) and gc_is_broadcast_page(self._page_html(url)):
+                raise RuntimeError("webinar broadcast page")      # _diagnose sends the user to "Record a webinar"
             try:
                 return self._attempt(fn, make_base(None), url, note)
             except Exception as e:
@@ -5384,6 +5598,10 @@ class App(tk.Tk):
             self.after(0, lambda: self._log(
                 "The site extractor returned nothing — falling back to reading "
                 "the page HTML", "warn"))
+
+        if is_gc_webinar_link(page_url) and gc_is_broadcast_page(self._page_html(page_url)):
+            self.after(0, lambda: self._scan_done([], "scan_webinar"))     # one broadcast, saved by "Record a webinar"
+            return
 
         # ── Generic pages: fetch HTML and pattern-match embeds ───────────────
         hdrs = {"User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"}
