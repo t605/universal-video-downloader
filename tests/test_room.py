@@ -192,6 +192,30 @@ class SettingTests(unittest.TestCase):
                 vd.vk_stream_url("https://vk.com/video-1_2")
         self.assertEqual(c.exception.key, "room_err_vk")
 
+    def test_a_login_file_that_vk_refuses_does_not_stop_the_recording(self):
+        # seen live 2026-12-18: a day-old VK login file got "only available for registered users",
+        # while the same broadcast opened without any file
+        import os, sys, tempfile, types
+        from unittest import mock
+        seen = []
+
+        class Y:
+            def __init__(self, o): self.o = o
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def extract_info(self, u, download=False):
+                seen.append("cookiefile" in self.o)
+                if "cookiefile" in self.o:
+                    raise RuntimeError("This video is only available for registered users")
+                return {"formats": [{"url": "https://c.example/m.m3u8", "protocol": "m3u8_native"}]}
+        m = types.ModuleType("yt_dlp"); m.YoutubeDL = Y
+        stale = os.path.join(tempfile.mkdtemp(), "cookies.txt")
+        with open(stale, "w", encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n.vk.com\tTRUE\t/\tTRUE\t4102444800\tremixsid\told\n")
+        with mock.patch.dict(sys.modules, {"yt_dlp": m}):
+            self.assertEqual(vd.vk_stream_url("https://vk.com/video-1_2", stale), "https://c.example/m.m3u8")
+        self.assertEqual(seen, [True, False])            # with the file first, then without it
+
     def _fake_yt(self, info=None, boom=False):
         import types
 
@@ -1751,6 +1775,53 @@ class KinescopeBroadcastEndToEnd(unittest.TestCase):
         app = self.record("v/video.m3u8", "a/missing.m3u8")
         self.assertEqual(app.statuses[-1], ("warn", "st_room_done_noaudio"), app.lines)
         self.assertEqual(self.files(".ts"), ["webinar 55.ts"], app.lines)
+
+
+@unittest.skipUnless(vd._find_ffmpeg(), "ffmpeg is not available")
+class ScheduledKinescopeEndToEnd(unittest.TestCase):
+    """The room worker on a webinar played on a schedule, when the school's channel answers with a Kinescope player."""
+    tearDownClass = classmethod(SoundTests.tearDownClass.__func__)
+    _write = classmethod(SoundTests._write.__func__)
+    files, streams = SoundTests.files, SoundTests.streams
+
+    @classmethod
+    def setUpClass(cls):
+        SoundTests.setUpClass.__func__(cls)
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = {n: getattr(vd, n) for n in ("gc_read_page", "gc_auto_info", "gc_wait_for_video", "gc_auto_segments",
+                                                  "gc_wait_for_kinescope", "gc_fetch")}
+
+    def tearDown(self):
+        for n, f in self.saved.items():
+            setattr(vd, n, f)
+
+    def test_the_whole_recording_is_saved_with_its_sound(self):
+        asked = []
+
+        def wait(embed, referer, stop, **kw):
+            asked.append((embed, referer))
+            return self.base + "v/video.m3u8", self.base + "a/audio.m3u8", True, 12.0
+
+        def never(*a, **k):
+            raise AssertionError("the GetCourse video servers must not be asked for a Kinescope video")
+
+        def fetch(url, origin):
+            status, body = vd._http(url)
+            if status != 200:
+                raise vd.HttpStatusError(status)
+            return body
+        vd.gc_read_page = lambda *a, **k: "<html>a scheduled webinar</html>"
+        vd.gc_auto_info = lambda page: {"wid": "55"}
+        vd.gc_wait_for_video = lambda info, origin, stop: {"embed": KS_EMBED}
+        vd.gc_auto_segments, vd.gc_wait_for_kinescope, vd.gc_fetch = never, wait, fetch
+        app = _RoomApp(self.dir)
+        app._room_worker_body("https://school.example/pl/webinar/show?id=55", app._room_stop)
+        self.assertEqual(asked, [(KS_EMBED, "https://school.example/pl/webinar/show")], app.lines)
+        self.assertEqual(self.files(".mp4"), ["webinar 55.mp4"], app.lines)
+        self.assertEqual(self.streams("webinar 55.mp4")[:2], (True, True), app.lines)
+        self.assertEqual(app.statuses[-1], ("ok", "st_room_done"), app.lines)   # a recording: nothing is missed by coming late
 
 
 if __name__ == "__main__":

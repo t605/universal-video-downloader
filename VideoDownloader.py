@@ -39,7 +39,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 APP_NAME = "Universal Video Downloader"
-APP_VER  = "9.33"
+APP_VER  = "9.36"
 
 def _scrub_url(m) -> str:
     """An address without anything that identifies or logs in the user: no name:password@, no ?query, no #fragment,
@@ -1622,8 +1622,10 @@ def gc_auto_info(page: str) -> dict:
 
 def gc_wait_for_video(info: dict, origin: str, stop, ws_url=None, reconnects=6, resend=30.0):
     """Wait on the webinar channel for the school's video message.
-    Returns {'hash','start','offset'} or None if `stop` was set first. RoomError('room_err_gc_socket') if
-    the channel cannot be opened. `ws_url(host)` gives the base address (tests use ws://127.0.0.1:port)."""
+    Returns {'hash','start','offset'} for a video on the school's own servers, {'embed'} for one shown by a Kinescope
+    player (found 2026-12-17: the program waited for ever, the address has no /player/ in it), or None if `stop` was set
+    first. RoomError('room_err_gc_socket') if the channel cannot be opened. `ws_url(host)` gives the base address
+    (tests use ws://127.0.0.1:port)."""
     ws_url = ws_url or (lambda h: "wss://" + h)
     chans = ["public_%s" % info["wid"], "public_%s_%s" % (info["wid"], info["launch"]),
              "public_auto_%s_%s" % (info["wid"], info["launch"])]
@@ -1667,6 +1669,11 @@ def gc_wait_for_video(info: dict, origin: str, stop, ws_url=None, reconnects=6, 
                 if len(arr) > 1 and arr[0] == "update" and isinstance(arr[1], dict) \
                         and arr[1].get("actionType") == 4 and isinstance(arr[1].get("url"), str):
                     j = arr[1]
+                    ks = re.match(r"https://kinescope\.io/embed/[A-Za-z0-9_-]+(?=$|[?#/])", j["url"])
+                    if ks:
+                        if j.get("state") in (None, "", "webinar"):   # any other state: a clip shown before or after it
+                            return {"embed": ks.group(0)}
+                        continue
                     h = re.match(r".*/player/(.*)/", j["url"])   # the hash holds a "/" (two parts): keep
                     if h:
                         return {"hash": h.group(1), "start": int(j.get("videoTimestamp") or 0),
@@ -1974,11 +1981,18 @@ def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_
         pass
     try:
         import yt_dlp
-        with yt_dlp.YoutubeDL(opts) as y:
-            info = y.extract_info(page, download=False)
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(page, download=False)
+        except Exception:
+            if not opts.pop("cookiefile", None):
+                raise
+            # a saved login that VK no longer accepts must not block a video that is open to everyone
+            with yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(page, download=False)
     except Exception:
         raise RoomError("room_err_vk")
-    if info_out is not None:                          # what the caller may want to know: still live? how long?
+    if info_out is not None:                         # what the caller may want to know: still live? how long?
         info_out.update(is_live=info.get("is_live"), duration=info.get("duration"))
     if live_only and info.get("is_live") is False:
         raise StreamOver()
@@ -2775,6 +2789,8 @@ T = {
     d_browser="The browser keeps its logins locked. Set up “Log in to websites” once.",
     d_bot="YouTube wants proof you are a person. Log in to YouTube and set up "
           "“Log in to websites”.",
+    d_not_yet="The website gives no video yet. If this is a live broadcast, it may not have started: "
+              "try again later.",
     d_cert="Secure-connection problem. Ask your helper to look at “Details for helper”.",
     d_ffmpeg="A helper module (FFmpeg) is missing. Press “Install helper”.",
     d_ffmpeg_audio="The sound file cannot be made yet: the helper module (FFmpeg) is missing. Nothing was downloaded. Press “Install helper”, then press “Download sound” again.",
@@ -3025,6 +3041,8 @@ T = {
               "«Вход на сайты».",
     d_bot="YouTube просит подтвердить, что вы не робот. Войдите в YouTube и настройте "
           "«Вход на сайты».",
+    d_not_yet="Сайт пока не отдаёт видео. Если это прямой эфир, он, возможно, ещё не начался: "
+              "попробуйте позже.",
     d_cert="Проблема с защищённым соединением. Попросите помощника открыть "
            "«Для помощника».",
     d_ffmpeg="Не хватает модуля (FFmpeg). Нажмите «Установить модуль».",
@@ -4444,6 +4462,7 @@ class App(tk.Tk):
         """Map an error to (message key, 'warn'|'err', action) for the user.
         The raw error goes to the log for the helper."""
         e = clean(err).lower()
+        e = e.split("please report this issue")[0]       # yt-dlp's advice says "Confirm you are ...": not the site's words
         if "webinar broadcast page" in e:
             return "d_webinar", "warn", "room"
         if "page needs to be reloaded" in e or "unplayable" in e:
@@ -4460,6 +4479,8 @@ class App(tk.Tk):
             return "d_disk", "err", None
         if "drm protected" in e or "drm-protected" in e or "has drm" in e:
             return "d_drm", "err", None
+        if "no video formats found" in e:
+            return "d_not_yet", "warn", None
         if any(k in e for k in ("logged-in", "login", "sign in", "private", "403")):
             return "d_private", "warn", "cookies"
         if "no video players" in e:
@@ -4892,8 +4913,31 @@ class App(tk.Tk):
         gc_live = None                                      # refresh function of a school's live stream (video service)
         sound_url = sound = ""                              # a recorded video whose sound is a separate playlist / its file
         live_sound, kinescope_live = "", False              # a running broadcast whose sound is a separate playlist
+        url = ""
+        fetch = None
+
+        def take_kinescope(embed):
+            """Wait for the video of a Kinescope player and set up its recording. False if Stop was pressed first."""
+            nonlocal url, fetch, sound_url, live_sound, kinescope_live
+            got = gc_wait_for_kinescope(embed, referer_for(link), stop)
+            if got is None:
+                self.after(0, lambda: self._room_end("st_room_cancel"))
+                return False
+            url, side, on_air_at_first, whole = got
+            fetch = lambda u: gc_fetch(u, "https://kinescope.io")
+            if whole:
+                self._room_vod_total = whole
+                say(f"   The page plays a finished recording ({fmt_hms(whole)}): it is saved from its very start", "info")
+                sound_url = side
+            else:
+                say("   On air")
+                live_sound, kinescope_live = side, True
+                if on_air_at_first:
+                    self._late_start = True
+                    say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
+            return True
+
         try:
-            fetch = None
             if is_gc_webinar_link(link):                       # a school's own webinar page (GetCourse)
                 ck = self._cookie_file_for(link)
                 cookie = cookie_header_for(ck, link) if ck else ""
@@ -4909,28 +4953,20 @@ class App(tk.Tk):
                     if video is None:
                         self.after(0, lambda: self._room_end("st_room_cancel")); return
                     say("   The school sent the video address")
-                    segs = gc_auto_segments(origin, video, cookie, stop)
-                    say(f"   Playlist: {len(segs)} segments, {fmt_hms(sum(d for _, d in segs))}")
-                    text = gc_auto_playlist(segs).encode()
-                    url = GC_AUTO_URL
-                    fetch = lambda u, o=origin, t=text: t if u == GC_AUTO_URL else gc_fetch(u, o)
+                    if video.get("embed"):
+                        say("   The recording is shown by a Kinescope player")
+                        if not take_kinescope(video["embed"]):
+                            return
+                    else:
+                        segs = gc_auto_segments(origin, video, cookie, stop)
+                        say(f"   Playlist: {len(segs)} segments, {fmt_hms(sum(d for _, d in segs))}")
+                        text = gc_auto_playlist(segs).encode()
+                        url = GC_AUTO_URL
+                        fetch = lambda u, o=origin, t=text: t if u == GC_AUTO_URL else gc_fetch(u, o)
                 elif gc_kinescope_source(page):                    # the school's broadcast is shown by a Kinescope player
                     say("   Webinar page read (the school's live stream is a Kinescope broadcast)")
-                    got = gc_wait_for_kinescope(gc_kinescope_source(page), referer_for(link), stop)
-                    if got is None:
-                        self.after(0, lambda: self._room_end("st_room_cancel")); return
-                    url, side, on_air_at_first, whole = got
-                    fetch = lambda u: gc_fetch(u, "https://kinescope.io")
-                    if whole:
-                        self._room_vod_total = whole
-                        say(f"   The page plays a finished recording ({fmt_hms(whole)}): it is saved from its very start", "info")
-                        sound_url = side
-                    else:
-                        say("   On air")
-                        live_sound, kinescope_live = side, True
-                        if on_air_at_first:
-                            self._late_start = True
-                            say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
+                    if not take_kinescope(gc_kinescope_source(page)):
+                        return
                 elif gc_viewer_jwt(page):                          # live through the school's video service
                     jwt = gc_viewer_jwt(page)
                     say("   Webinar page read (the school's live stream goes through its video service)")

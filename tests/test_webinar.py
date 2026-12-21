@@ -280,6 +280,27 @@ class AutoChannel(unittest.TestCase):
             self.assertIn(part, ch.query)
         ch.close()
 
+    def kinescope_event(self, state="webinar"):
+        return "42" + json.dumps(["update", {"channel": "public_auto_555_1", "actionType": 4, "state": state,
+                                             "url": "https://kinescope.io/embed/aB3dE6gH9jK2mN5pQ8sT1v", "urlLive": None,
+                                             "videoTimestamp": 1794898200, "videoOffset": 0}])
+
+    def test_a_scheduled_recording_shown_by_a_kinescope_player_gives_the_player_address(self):
+        ch = RecordingChannel([self.kinescope_event()])
+        stop = threading.Event()
+        timer = threading.Timer(8, stop.set); timer.start()
+        got = self.wait(ch, stop)
+        timer.cancel()
+        self.assertEqual(got, {"embed": "https://kinescope.io/embed/aB3dE6gH9jK2mN5pQ8sT1v"})
+        ch.close()
+
+    def test_a_kinescope_clip_shown_before_the_webinar_is_not_taken_for_it(self):
+        ch = RecordingChannel([self.kinescope_event(state="before")])
+        stop = threading.Event()
+        threading.Timer(1.5, stop.set).start()
+        self.assertIsNone(self.wait(ch, stop))
+        ch.close()
+
     def test_stop_while_waiting(self):
         ch = RecordingChannel([])
         stop = threading.Event()

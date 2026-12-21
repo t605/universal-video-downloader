@@ -114,6 +114,43 @@ class DrmMessage(unittest.TestCase):
         self.assertNotEqual(vd.App._diagnose(None, "HTTP Error 403: Forbidden")[0], "d_drm")
 
 
+class NoVideoYetMessage(unittest.TestCase):
+    """VK before a broadcast starts (2026-12-18): yt-dlp's own advice 'Confirm you are on the latest version' was taken
+    for YouTube's 'are you a robot' check."""
+    ADVICE = ("; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate "
+              "issue template. Confirm you are on the latest version using  yt-dlp -U")
+
+    def test_a_broadcast_that_has_not_started_is_not_called_a_youtube_check(self):
+        err = "ERROR: [vk] -1_2: No video formats found!" + self.ADVICE
+        self.assertEqual(vd.App._diagnose(None, err), ("d_not_yet", "warn", None))
+        for lang in ("en", "ru"):
+            self.assertIn("d_not_yet", vd.T[lang])
+            self.assertNotIn("YouTube", vd.T[lang]["d_not_yet"])
+
+    def test_the_advice_alone_never_means_a_youtube_check(self):
+        self.assertEqual(vd.App._diagnose(None, "ERROR: [vk] -1_2: something broke" + self.ADVICE)[0], "d_other")
+
+    def test_a_real_youtube_check_is_still_recognised(self):
+        err = "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies"
+        self.assertEqual(vd.App._diagnose(None, err)[0], "d_bot")
+
+
+class RefusedLoginFile(unittest.TestCase):
+    def test_the_main_screen_goes_on_without_a_login_file_the_site_refuses(self):
+        # guard (this already worked): VK's words for a stale file must lead on to the next source, "no cookies"
+        tried = []
+        app = SimpleNamespace(SOFT=vd.App.SOFT, after=lambda *a: None,
+                              _cookie_chain=lambda u: [("cookies[old.txt]", {"cookiefile": "old.txt"}), ("no cookies", {})])
+
+        def fn(opts, url):
+            tried.append("cookiefile" in opts)
+            if "cookiefile" in opts:
+                raise RuntimeError("ERROR: [vk] -1_2: This video is only available for registered users. Use --cookies")
+            return "ok"
+        got, label = vd.App._attempt(app, fn, {}, "https://vk.com/video-1_2", note=False)
+        self.assertEqual((got, tried), ("ok", [True, False]))
+
+
 class FreeNames(unittest.TestCase):
     """A download never overwrites a file and is never skipped: 'view', 'view (1)', 'view (2)' (owner's rule 2026-11-20:
     every GetCourse lesson page ends in /view, so all lessons got the same name)."""

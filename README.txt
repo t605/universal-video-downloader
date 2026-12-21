@@ -1,5 +1,5 @@
 ===============================================================
-  UNIVERSAL VIDEO DOWNLOADER                       version 9.33
+  UNIVERSAL VIDEO DOWNLOADER                       version 9.36
   Saves videos from the internet to your computer, in 480p
 ===============================================================
 
@@ -992,6 +992,17 @@ ends the recording by itself; you may also press "Stop and
 save". NOT YET TRIED on a real running broadcast of this kind:
 play the saved file and check that it has sound.
 
+A RECORDING SHOWN ON A SCHEDULE IN A KINESCOPE PLAYER (new in
+9.34). Some schools "start" a ready video at a set hour and show
+it in a Kinescope player. Press "Start recording": once the
+webinar has begun, the program saves the whole video from its
+first minute (a two-hour webinar took about 15 minutes). Before
+9.34 the program waited for such a webinar for ever.
+
+AN OLD VK LOGIN FILE (changed in 9.36). If VK no longer accepts
+your saved login file, a webinar room that shows a VK broadcast
+open to everyone is now recorded without the file.
+
 TESTED: the recording of live webinars of one school (three
 hours each) worked. For VK: the program's own functions were
 tried on one real broadcast; VK published the full recording
@@ -1144,6 +1155,12 @@ answering. Try again in a minute."
 You see: "YouTube refused the download. YouTube changes often -
 updating the program usually fixes this."
   -> Do this: the three steps above.
+
+You see: "The website gives no video yet. If this is a live
+broadcast, it may not have started: try again later."
+  -> Do this: wait for the start of the broadcast and try
+     again. After it has ended, the finished recording may
+     appear on the same link a little later.
 
 You see: "YouTube wants proof you are a person. Log in to
 YouTube and set up "Log in to websites"."
