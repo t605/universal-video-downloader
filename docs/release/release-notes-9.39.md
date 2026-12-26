@@ -15,6 +15,8 @@ Changes since 9.33, the previous release.
 - **A school webinar that plays a ready video on a schedule, in a Kinescope player.** It is now saved from its first minute, with sound.
 - **A wrong message about YouTube** for a VK broadcast that had not started yet.
 - **A VK webinar that did not start because of an old login file.** The program tries again without the file.
+- **A recording that joins late no longer stops after catching up.** A long download of the earlier part is not counted as silence of the broadcast.
+- **Security: a specially made web address can no longer receive your saved login.** The program now reads the site name of an address the same way the network library does; an address that hides another site gets no cookies.
 
 **To upgrade:** close the program, then run the new Setup file (Windows may ask: "More info", then "Run anyway"; the file is not signed). Saved logins stay. Windows may show the old picture on a shortcut for a while.
 
@@ -22,7 +24,7 @@ Changes since 9.33, the previous release.
 
 - If you start a VK recording after the broadcast has begun, the program waits (up to 4 hours) for VK's full recording.
 - The other limits of 9.33 still apply.
-- The repository now also holds a Linux launcher and package script. They are a trial: the launcher was run on one Linux Mint laptop with version 9.37, the `.deb` package has not been tested, and no Linux file is attached to this release.
+- The repository now also holds a Linux launcher and package script. They are a trial: the launcher was run on one Linux Mint laptop with version 9.37, the `.deb` package has not been tried on Linux Mint, and no Linux file is attached to this release.
 
 *Built with Claude Code: the rules and decisions are the owner's, the program code was written with Claude Code.*
 
@@ -30,12 +32,13 @@ Changes since 9.33, the previous release.
 
 | File | Size | SHA-256 |
 |---|---|---|
-| UniversalVideoDownloader-Setup.exe (recommended) | 52.2 MB | `1A86A1A9D1AA88E8AEC1935DACFF5FC57D98347B2973F259B63CCB81C2D808F0` |
-| UniversalVideoDownloader.zip (alternative: a `.bat` launcher) | 0.1 MB | `ECC76C5F9AE0DA1A340D1DA5192F5E6252A7615FBC4B31AEE4614F8BEC2504E3` |
+| UniversalVideoDownloader-Setup.exe (recommended) | 52.2 MB | `08CC0416E8C827686F23BE6C642EDF858B892316EEC256AE347E957F9E6037CF` |
+| UniversalVideoDownloader.zip (alternative: a `.bat` launcher) | 0.1 MB | `3CC48B8B83ECAF920238C59670376D595E1C5741EBE1AADCC8613BC249C7C265` |
 
 ## Tested
 
-- 352 automated offline tests pass.
-- The installed 9.39 showed the new icon, opened its window and saved a small local test clip with picture and sound.
+- 354 automated offline tests pass on the computer that built these files.
+- GitHub Actions, on the same source code: the tests on Windows and Linux; the Setup built, installed, started and removed on Windows; the `.deb` built, installed, started and removed on Ubuntu. It builds its own copies, not the files below.
+- An earlier 9.39 build (without the two late fixes) was installed, showed the new icon and saved a small local test clip with picture and sound.
 - A VK link was used in "Record a webinar" on a real broadcast (version 9.38): the result was a 1 h 49 min file with picture and sound.
-- **Not tested:** the fix for a standing-still stream on a real webinar; the `.deb` package; a clean PC, Windows 10, screen scaling above 100 %, a screen reader.
+- **Not tested:** the files below have not been installed; the fixes for a standing-still stream and for a late join on a real webinar; the `.deb` on Linux Mint; Windows 10, screen scaling above 100 %, a screen reader.
