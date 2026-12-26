@@ -49,7 +49,11 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python tests/check_window_fit.py
       - name: Every page fits in the window (Windows)
         if: runner.os == 'Windows'
-        run: python tests/check_window_fit.py
+        shell: pwsh
+        # the machine's own screen is 1024x768: too small for the sizes this check assumes
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          python tests/check_window_fit.py
 
   windows-setup:
     name: Windows zip and Setup (build, install, start, remove)
