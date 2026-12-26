@@ -39,7 +39,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 APP_NAME = "Universal Video Downloader"
-APP_VER  = "9.36"
+APP_VER  = "9.39"
 
 def _scrub_url(m) -> str:
     """An address without anything that identifies or logs in the user: no name:password@, no ?query, no #fragment,
@@ -244,7 +244,7 @@ C = dict(bg="#F3F6FA", panel="#FFFFFF", panel2="#E9EFF7", nav="#E9EFF7", border=
          orange="#7A4A00", soft_blue="#E3EFFB", disabled="#D9DFE7",
          pill_ok="#0B5E0B", pill_ok_bg="#DFF6DD", pill_warn="#7A4A00", pill_warn_bg="#FFF4CE",
          btn_border="#7D8999", btn_dis="#8A8F98")      # Fluent 2 look: the ONE main button is blue; green only means "done"
-UI = "Segoe UI" if sys.platform == "win32" else "Helvetica"
+UI = {"win32": "Segoe UI", "darwin": "Helvetica"}.get(sys.platform, "DejaVu Sans")
 
 FORMAT_MERGE  = ("bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
                  "bestvideo[height<=480]+bestaudio/"
@@ -256,7 +256,7 @@ FORMAT_SINGLE = "best[height<=480][ext=mp4]/best[height<=480]/best[ext=mp4]/best
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-MONO = "Consolas" if sys.platform == "win32" else "Menlo"
+MONO = {"win32": "Consolas", "darwin": "Menlo"}.get(sys.platform, "DejaVu Sans Mono")
 
 # YouTube: when a cookie file is supplied, yt-dlp defaults to the
 # tv_downgraded client, which currently returns UNPLAYABLE /
@@ -343,63 +343,79 @@ LOGO_HEADER_B64 = (
     "E9Jsvx/CDPNWLFNaeCK8LwqoLlL7UuRTdSLIth9e/A/E59HYcYe+ywAAAABJRU5ErkJggg=="
 )
 
-LOGO_ICON_B64 = (
-    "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"
+APP_ICON_B64 = (
+    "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"
+)
+APP_ICON_SMALL_B64 = (
+    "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"
 )
 
 def _logo_image(b64: str):
@@ -1485,11 +1501,52 @@ def _first_live_playlist(pls, get):
     return ""
 
 
-def gc_wait_for_live(jwt: str, origin: str, stop, poll: float = 10.0, post=None, get=None):
+def _newest_piece(master: str, get):
+    """(number of the newest piece, the list has ended) of a stream; (None, False) if it answers but lists no pieces.
+    Raises if it does not answer with a playlist."""
+    text = get(master).decode("utf-8", "replace")
+    if "#EXTM3U" not in text[:400]:
+        raise ValueError("no playlist")
+    media = hls_best_variant(text, master)
+    if media:
+        text = get(media).decode("utf-8", "replace")
+    pl = hls_parse(text, media or master)
+    return (pl["segments"][-1][0] if pl["segments"] else None), pl["endlist"]
+
+
+def _moving_playlist(pls, get, stop=None, look: float = 5.5, looks: int = 4):
+    """(address of a stream whose pieces ADVANCE, '' if none does; address of the first stream that answers, '' if none).
+    A school may give two streams of which one answers but stands still (found 2026-12-21). The lists move in steps of
+    about 6 seconds, so they are looked at a few times before one is called still."""
+    seen, answering = {}, ""
+    for n in range(looks):
+        for u in pls:
+            try:
+                newest, ended = _newest_piece(u, get)
+            except Exception:
+                continue
+            answering = answering or u
+            if newest is None:
+                continue
+            if ended or (u in seen and newest != seen[u]):
+                return u, answering
+            seen.setdefault(u, newest)
+        if not seen:                              # nothing lists a piece: there is nothing to watch
+            return answering, answering
+        if n + 1 < looks:
+            if stop is None:
+                time.sleep(look)
+            elif stop.wait(look):
+                break
+    return "", answering
+
+
+def gc_wait_for_live(jwt: str, origin: str, stop, poll: float = 10.0, post=None, get=None, look: float = 5.5):
     """Wait until the school's live stream is on air. (master playlist address, on_air_at_first_look) or None if `stop` was set first.
+    A stream that moves is preferred; if the streams answer but none moves for three rounds, the first one is taken.
     RoomError('room_err_gc_info') if the video service cannot be asked at all."""
     get = get or (lambda u: gc_fetch(u, origin))
-    first, fails = True, 0
+    first, fails, still = True, 0, 0
     while not stop.is_set():
         try:
             pls, _ended = gc_live_playlists(gc_live_info(jwt, origin, post))
@@ -1500,7 +1557,13 @@ def gc_wait_for_live(jwt: str, origin: str, stop, poll: float = 10.0, post=None,
             stop.wait(poll)
             continue
         fails = 0
-        url = _first_live_playlist(pls, get)
+        url, answering = _moving_playlist(pls, get, stop, look)
+        if stop.is_set():
+            break
+        if answering and not url:
+            still += 1
+            if still >= 3:
+                url = answering
         if url:
             return url, first
         if not pls:                             # only "nothing on air" means we were early; a playlist that did not answer yet does not
@@ -1509,16 +1572,21 @@ def gc_wait_for_live(jwt: str, origin: str, stop, poll: float = 10.0, post=None,
     return None
 
 
-def gc_live_refresh(jwt: str, origin: str, post=None, get=None):
+def gc_live_refresh(jwt: str, origin: str, post=None, get=None, prefer: str = "", moving: bool = False, look: float = 5.5):
     """A fresh master playlist address of the running stream (RoomRecorder's refresh). None if there is no usable one now;
-    StreamOver when the service shows the broadcast as finished (the recorder asks twice before it believes it)."""
+    StreamOver when the service shows the broadcast as finished (the recorder asks twice before it believes it).
+    prefer: the address in use - its server is asked first (a quick renewal). moving=True: the recording is stuck, so
+    only a stream whose pieces advance will do."""
     get = get or (lambda u: gc_fetch(u, origin))
     pls, ended = gc_live_playlists(gc_live_info(jwt, origin, post))
     if not pls:
         if ended:
             raise StreamOver()
         return None
-    return _first_live_playlist(pls, get) or None
+    if moving:
+        return _moving_playlist(pls, get, look=look, looks=3)[0] or None
+    host = urllib.parse.urlparse(prefer).netloc
+    return _first_live_playlist(sorted(pls, key=lambda u: urllib.parse.urlparse(u).netloc != host), get) or None
 
 
 def gc_kinescope_source(page: str) -> str:
@@ -1963,7 +2031,62 @@ def vk_page_url(ref: str) -> str:
     return "https://vk.com/video%s_%s" % (m.group(1), m.group(2)) if m else ""
 
 
-def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_out=None) -> str:
+def vk_link_page(link: str) -> str:
+    """A VK video or live-broadcast link that a person pasted -> the address the engine reads, else ''."""
+    link = (link or "").strip()
+    u = urllib.parse.urlsplit(link)
+    if u.scheme.lower() not in ("http", "https") or not re.search(r"(^|\.)(vk\.com|vk\.ru|vkvideo\.ru)$", u.hostname or ""):
+        return ""
+    q = urllib.parse.parse_qs(u.query)
+    key = (q.get("hash") or [""])[0]
+    if "video_ext.php" in u.path:
+        return vk_page_url(link) if q.get("oid") and q.get("id") else ""
+    m = re.search(r"(?:video|live)(-?\d+_\d+)", urllib.parse.unquote(link))
+    return "https://vk.com/video" + m.group(1) + ("?hash=" + key if key else "") if m else ""
+
+
+def refuse_live(info, incomplete=False):
+    """yt-dlp match_filter for VK on the main screen: a running broadcast has no progress and no Stop there."""
+    if info.get("is_live"):
+        raise RuntimeError("webinar broadcast page")           # _diagnose sends the user to "Record a webinar"
+    return None
+
+
+def vk_wait_for_live(page: str, stop, cookiefile: str = "", interval: float = 15.0, resolve=None, log=None):
+    """Wait until the VK video at `page` can be recorded: (playlist address, info) or None when `stop` is set.
+    info: title, is_live, duration, late (it was already on air at the first answer).
+    A link that VK never answers for raises room_err_vk_link; after one answer, errors only mean "ask again"."""
+    resolve = resolve or (lambda p, c, info: vk_stream_url(p, c, info_out=info, upcoming_ok=True))
+    log = log or (lambda m: None)
+    answered, failures, tries = False, 0, 0
+    while not stop.is_set():
+        tries += 1
+        url, info = "", {}
+        # without a login file first; with it when VK refuses, and now and then while there is no picture
+        for c in ("", cookiefile) if cookiefile else ("",):
+            info = {}
+            try:
+                url = resolve(page, c, info)
+            except (RoomError, StreamOver):
+                continue
+            if url or tries % 8:
+                break
+        if url:
+            info["late"] = not answered and info.get("is_live") is not False
+            return url, info
+        if "title" in info:
+            answered = True
+        elif not answered:
+            failures += 1
+            if failures >= 8:
+                raise RoomError("room_err_vk_link")
+        if tries % 20 == 1:
+            log("   VK: the broadcast has not begun yet")
+        stop.wait(interval)
+    return None
+
+
+def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_out=None, upcoming_ok: bool = False) -> str:
     """A VK video or live broadcast -> its HLS playlist address (through yt-dlp, no download).
     Certificates are checked like everywhere else in the program (truststore + no-certifi); a login
     file is used only when it holds VK cookies. Every failure is room_err_vk (the real reason is not shown).
@@ -1974,6 +2097,8 @@ def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_
         raise RoomError("room_err_vk")
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "socket_timeout": 30,
             "compat_opts": {"no-certifi"}}
+    if upcoming_ok:                                  # not begun yet: VK gives the title and no picture
+        opts["ignore_no_formats_error"] = True
     try:
         if cookiefile and any(re.search(r"(^|\.)(vk\.com|vk\.ru|vkvideo\.ru)$", d) for d in cookie_domains(cookiefile)):
             opts["cookiefile"] = widen_vk_cookies(cookiefile)
@@ -1993,12 +2118,14 @@ def vk_stream_url(ref: str, cookiefile: str = "", live_only: bool = False, info_
     except Exception:
         raise RoomError("room_err_vk")
     if info_out is not None:                         # what the caller may want to know: still live? how long?
-        info_out.update(is_live=info.get("is_live"), duration=info.get("duration"))
+        info_out.update(is_live=info.get("is_live"), duration=info.get("duration"), title=info.get("title") or "")
     if live_only and info.get("is_live") is False:
         raise StreamOver()
     fmts = [f for f in (info.get("formats") or [info])
             if ".m3u8" in (f.get("url") or "") or "m3u8" in (f.get("protocol") or "")]
     if not fmts:
+        if upcoming_ok:
+            return ""
         raise RoomError("room_err_vk")
     for f in fmts:                                    # a master playlist: the recorder picks the best stream
         if (f.get("manifest_url") or "").startswith("http"):
@@ -2270,6 +2397,19 @@ def sound_beside(ts: str) -> str:
 _UNFINISHED = re.compile(r"\.(part|ytdl|temp|tmp)$|\.part-Frag\d+$|\.temp\.[A-Za-z0-9]+$", re.I)
 _PIECE = re.compile(r"^(.+)\.f((?:\d+|audio|video|hls|dash)[\w.-]*)\.[A-Za-z0-9]+$", re.I)
 _SURE_PIECE = re.compile(r"\d{3}|audio|video|hls|dash", re.I)      # no lesson is called that
+KEEP_PART_BYTES = 20 * 1024 * 1024      # an interrupted stream recording this large is kept
+
+
+def _is_stream_recording(path: str) -> bool:
+    """An unfinished ".part" that plays as it is (MPEG-TS, what a live recording writes): never thrown away."""
+    try:
+        if not path.lower().endswith(".part") or os.path.getsize(path) < KEEP_PART_BYTES:
+            return False
+        with open(path, "rb") as f:
+            head = f.read(377)
+    except OSError:
+        return False
+    return len(head) == 377 and head[0] == head[188] == head[376] == 0x47
 
 
 def _is_piece(name: str, names: list, complete: bool) -> bool:
@@ -2299,7 +2439,10 @@ def _deliver(folder: str, dest: str, complete: bool = False):
         stem, ext = os.path.splitext(f)
         half_mp3 = ext.lower() == ".mp3" and stem in sources    # the source is removed only after a whole MP3
         try:
-            if _UNFINISHED.search(f) or half_mp3 or _is_piece(f, names, complete):
+            if not complete and _is_stream_recording(src):
+                name = os.path.splitext(f[:-len(".part")])[0]
+                shutil.move(src, unique_path(dest, name + " (unfinished)", ".ts"))
+            elif _UNFINISHED.search(f) or half_mp3 or _is_piece(f, names, complete):
                 os.remove(src)
             else:
                 stem, ext = os.path.splitext(f)
@@ -2367,8 +2510,18 @@ class RoomRecorder:
     def __init__(self, playlist, out_path, stop, log=None, progress=None, fetch=None,
                  workers=8, poll=4.0, idle_end=180.0, retries=5, sleep=None,
                  refresh=None, refresh_every=0.0, refresh_stale=45.0, refresh_timeout=25.0,
-                 outage_wait=1800.0, waiting=None, server_wait=90.0, server_budget=300.0):
+                 outage_wait=1800.0, waiting=None, server_wait=90.0, server_budget=300.0,
+                 stuck=None, follow_master=False, numbered=False, silent=None, silent_after=60.0, earlier=None):
         self.playlist, self.out, self.stop = playlist, out_path, stop
+        # A school's live stream. stuck(): another address when no new pieces arrive (refresh() is used if not given).
+        # follow_master: read the main list again on every look (the piece list may be a snapshot that never moves).
+        # numbered: the pieces are called seg_<number>.ts and the server keeps the old ones, so the part before the start
+        # of the recording (earlier(seconds) reports it) and pieces that left the window are fetched by number.
+        # silent(True / False): no new pieces for `silent_after` seconds / they arrive again.
+        self.stuck, self.follow_master, self.numbered = stuck, follow_master, numbered
+        self.silent, self.silent_after = silent or (lambda on: None), silent_after
+        self.earlier = earlier or (lambda seconds: None)
+        self._master = ""                      # the main list behind the piece list in use
         # A FINISHED recording keeps all its pieces on the server: a lost connection is waited out (up to `outage_wait`
         # seconds) instead of leaving holes. waiting(True / False) tells the screen. A running broadcast never waits.
         self.outage_wait, self.waiting = outage_wait, waiting or (lambda on: None)
@@ -2392,14 +2545,14 @@ class RoomRecorder:
         self._resync = False                   # a renewed address may number its pieces differently
         self._seen = deque(maxlen=600)         # paths of the pieces already taken (a renewed address repeats them)
 
-    def _call_refresh(self):
+    def _call_refresh(self, ask=None):
         """refresh() in a helper thread: wait at most `refresh_timeout` seconds (and not after Stop), so a slow platform
         cannot hold the loop for minutes while the playlist moves on (found by the B927 review)."""
         box = {}
 
         def run():
             try:
-                box["v"] = self.refresh()
+                box["v"] = (ask or self.refresh)()
             except BaseException as e:
                 box["e"] = e
         t = threading.Thread(target=run, daemon=True)
@@ -2413,9 +2566,9 @@ class RoomRecorder:
             raise box["e"]
         return box.get("v")
 
-    def _renew(self, why):
+    def _renew(self, why, ask=None):
         try:
-            new = self._call_refresh()
+            new = self._call_refresh(ask)
         except StreamOver:                     # the platform shows the broadcast as finished (asked twice: a pause is not the end)
             self._over_count += 1
             if self._over_count >= 2:
@@ -2430,7 +2583,7 @@ class RoomRecorder:
         if not new:
             self._over_count = 0               # "no usable address now" is not a second "finished" answer
             return False
-        self.playlist, self.master_checked = new, False
+        self.playlist, self.master_checked, self._master = new, False, ""
         self._over_count, self._resync = 0, True
         self.log(f"   Stream address renewed ({why})")
         return True
@@ -2441,6 +2594,38 @@ class RoomRecorder:
         if piece_seconds and piece_seconds > 0:
             return min(self.poll, max(0.5, piece_seconds * 0.5))
         return self.poll
+
+    @staticmethod
+    def _numbered(seg):
+        """(number in the file name, width, address) of a piece called seg_000123.ts, else None."""
+        parts = urllib.parse.urlsplit(seg[1])
+        m = re.search(r"/seg_(\d+)\.ts$", parts.path)
+        return (int(m.group(1)), len(m.group(1)), parts) if m else None
+
+    def _by_number(self, like, first, last):
+        """Pieces numbered first..last-1, made after the pattern of the piece `like` (its number is >= last)."""
+        num, width, parts = self._numbered(like)
+        shift = num - like[0]                  # file number minus playlist number
+        out = []
+        for k in range(first, last):
+            path = parts.path.rsplit("/", 1)[0] + "/seg_" + str(k + shift).zfill(width) + ".ts"
+            out.append((k, urllib.parse.urlunsplit(parts._replace(path=path)), like[2]))
+        return out
+
+    def _oldest_kept(self, like):
+        """The smallest playlist number the server still has (its number if it has nothing older)."""
+        if not self._numbered(like):
+            return like[0]
+        low = max(0, like[0] - self._numbered(like)[0]) - 1      # nothing at or below this
+        high = like[0]                                           # this one is there
+        while high - low > 1 and not self.stop.is_set():
+            mid = (low + high) // 2
+            try:
+                self.fetch(self._by_number(like, mid, mid + 1)[0][1])
+                high = mid
+            except Exception:
+                low = mid
+        return high
 
     @staticmethod
     def _net(url):
@@ -2513,12 +2698,14 @@ class RoomRecorder:
         'endlist', 'ended' (refresh() reported StreamOver), 'stopped', 'stalled', 'lost' (a finished recording: the connection
         did not come back), 'disk' (the file could not be written: disk full,
         folder gone)."""
-        r = {"segments": 0, "seconds": 0.0, "failed": 0, "skipped": 0, "reason": "stalled"}
+        r = {"segments": 0, "seconds": 0.0, "failed": 0, "skipped": 0, "reason": "stalled", "earlier": 0, "elapsed": 0.0}
+        start = time.time()
         try:
             self._run(r)
         except OSError as e:
             self.log(f"   Could not write the recording: {clean(e)[:150]}")
             r["reason"] = "disk"
+        r["elapsed"] = time.time() - start
         return r
 
     def _run(self, r):
@@ -2530,6 +2717,7 @@ class RoomRecorder:
         gap = self.refresh_stale                # the wait between "no new pieces" renewals grows: 45 s, 90 s, 180 s
         piece = 0.0                             # seconds of the newest piece in the playlist
         reason = "stalled"
+        quiet = said_master = False
         with open(self.out, "wb") as f, ThreadPoolExecutor(self.workers) as pool:
             while True:
                 if self.stop.is_set():
@@ -2539,8 +2727,10 @@ class RoomRecorder:
                     if self.refresh_every and now - last_refresh >= self.refresh_every:
                         last_refresh = now; self._renew("before it expires")
                     elif now - last_growth >= self.refresh_stale and now - last_refresh >= gap:
-                        last_refresh = now; self._renew("no new pieces"); gap = min(gap * 2, 180.0)
+                        last_refresh = now; self._renew("no new pieces", self.stuck); gap = min(gap * 2, 180.0)
                 endlist = False
+                if self.follow_master and self._master:
+                    self.playlist, self.master_checked = self._master, False
                 try:
                     text = self.fetch(self.playlist).decode("utf-8", "replace")
                     if not self.master_checked:             # a master list: take its best stream
@@ -2552,7 +2742,10 @@ class RoomRecorder:
                             if not best:
                                 raise RoomError("room_err_audio")
                         if best:
-                            self.log("   Master playlist; using the best stream")
+                            if not said_master:
+                                said_master = True
+                                self.log("   Master playlist; using the best stream")
+                            self._master = self.playlist
                             self.playlist = best
                             text = self.fetch(self.playlist).decode("utf-8", "replace")
                     pl = hls_parse(text, self.playlist)
@@ -2578,8 +2771,18 @@ class RoomRecorder:
                             if data is None and not self.stop.is_set():
                                 raise RoomError("room_err_stream")
                             if data: f.write(data)
+                        if self.numbered and segs:          # the part before the start, if the server kept it
+                            nxt = self._oldest_kept(segs[0])
+                            if nxt < segs[0][0]:
+                                old = self._by_number(segs[0], nxt, segs[0][0])
+                                r["earlier"] = len(old)
+                                seconds = sum(sg[2] for sg in old)
+                                self.log(f"   The server still has the earlier part ({fmt_hms(seconds)}): it is saved too")
+                                self.earlier(seconds)
                     if nxt is not None:
                         fresh = [s for s in segs if s[0] >= nxt]
+                        if fresh and fresh[0][0] > nxt and self.numbered and self._numbered(fresh[0]):
+                            fresh = self._by_number(fresh[0], nxt, fresh[0][0]) + fresh
                         if fresh and fresh[0][0] > nxt:
                             r["skipped"] += fresh[0][0] - nxt          # pieces the playlist dropped before we got them
                             self.log(f"   Playlist moved on: {fresh[0][0] - nxt} segment(s) skipped")
@@ -2596,6 +2799,12 @@ class RoomRecorder:
                     if time.time() - last_ok > self.idle_end:
                         self.log(f"   Playlist unreachable for {int(self.idle_end)} s: {clean(e)[:100]}")
                         reason = "stalled"; break
+                if quiet and todo:
+                    quiet = False
+                    self.silent(False)
+                elif not quiet and not todo and time.time() - last_growth >= self.silent_after:
+                    quiet = True
+                    self.silent(True)
                 while todo:
                     if self.stop.is_set():
                         break
@@ -2671,7 +2880,7 @@ T = {
     st_converted="Done! The MP4 file is saved next to the original.",
     st_conv_failed="The conversion did not work. The original file is untouched.",
     nav_room="Record a webinar room", room_title="Record a webinar room",
-    room_help="1. Paste the link of a webinar room (the address contains /room/ or /pl/webinar/show).\n2. Press “Start recording” BEFORE the webinar begins.\n3. Keep this window open and the computer awake until the message begins with “Done” (laptop: plugged in, lid open). About 1 GB of disk space per hour.\nA live broadcast already on air: its beginning cannot be recorded (a ready recording is saved whole); for VK the program waits up to 4 hours for the full one.\n“Stop and save”: before the broadcast it cancels, later it saves.",
+    room_help="1. Paste the link of a webinar (/room/ or /pl/webinar/show) or of a VK broadcast.\n2. Press “Start recording” BEFORE the webinar begins.\n3. Keep this window open and the computer awake until the message begins with “Done” (laptop: plugged in, lid open). About 1 GB of disk space per hour.\nA live broadcast already on air: its beginning cannot be recorded (a ready recording is saved whole); for VK the program waits up to 4 hours for the full one.\n“Stop and save”: before the broadcast it cancels, later it saves.",
     room_start="Start recording", room_stop="Stop and save", recording="Recording...",
     st_room_signin="Entering the webinar room...",
     st_room_wait="Waiting for the broadcast to begin. Keep this window open.",
@@ -2706,7 +2915,7 @@ T = {
     room_close_ask="A recording is running. If you close the program now, the recording "
                    "stops and no MP4 is made (VK's full recording is not fetched either). The unprocessed copy (.ts) stays in "
                    "your download folder; “Convert to MP4” can turn it into a video later. Close anyway?",
-    room_err_link="This link does not look like a webinar. The address must contain /room/ (a webinar room) or /pl/webinar/show (a school's own webinar page). Copy the address of the page where the webinar is shown.",
+    room_err_link="This link does not look like a webinar. The address must contain /room/ (a webinar room) or /pl/webinar/show (a school's own webinar page), or be a VK video or live broadcast. Copy the address of the page where the webinar is shown.",
     room_err_gc_page="The webinar page could not be opened. Log in to the school first (“Log in to websites”), then try again. If the school has no password, press the button “The school asks for your name?” on this page.",
     room_err_gc_nostream="No broadcast address: the school has probably not let the program in. If the page asks for a name and e-mail, press “The school asks for your name?”, then “Start recording”. With a password: “Log in to websites”.",
     room_err_gc_socket="No connection to the school's webinar channel, so NOTHING is being recorded. Check the internet and press “Start recording” again. If the webinar time has not passed yet, keep trying and call your helper. (After a webinar has ended, the school no longer shows its video.)",
@@ -2726,7 +2935,7 @@ T = {
     enter_err_empty="Fill in the web address (it starts with https://) and your name (and a correct e-mail, if you type one), and tick the box.",
     enter_room_in_link="Your details are now in the room link. Press “Start recording”.",
     enter_not_needed="This page needs no entry, so nothing was sent. On “Record a webinar” press “Start recording”.",
-    d_webinar="This is a webinar page. Open “Record a webinar” and press “Start recording” (for a live webinar: before it begins).",
+    d_webinar="This is a webinar or a live broadcast. Open “Record a webinar” and press “Start recording” (for a live webinar: before it begins).",
     scan_webinar="This is a webinar page, not a list of videos. Open “Record a webinar” and paste the link there.",
     enter_err_form="This page shows no entry form. If you are already inside in your browser, use a login file instead (“Log in to websites”: add-on, log in, “Export”).",
     enter_err_fail="The school did not let the program in. Check the name and the address and try once more. If it fails again, add a login file or ask your helper.",
@@ -2741,6 +2950,7 @@ T = {
                      "“Start recording” again.",
     room_err_type="This room plays its video from a source the program cannot record yet. "
                   "Tell the person who helps you and give them this code: {vt}",
+    room_err_vk_link="VK did not open this video. Check the link. A private broadcast needs a login file made on the “Log in to websites” page.",
     room_err_vk="The room plays its video from VK, but the program could not get the video address "
                 "from VK. The broadcast may not be available yet, or VK may be asking for a check. "
                 "Wait five minutes and press “Start recording” again. If it fails again, tell the "
@@ -2756,6 +2966,10 @@ T = {
     st_room_done_stopped="Done. You stopped the recording, so what came after is not in the video. The MP4 ({t}) is in your download folder.",
     d_disk="The disk is full. Free some space, or choose a folder on another disk (page “Download video”, button “Change”), and try again.",
     st_room_net_wait="No answer from the video server (is the internet connection lost?). The program waits up to 30 minutes and goes on by itself. Keep this window open.",
+    st_room_silent="No new video has come from the website for a minute. The program keeps looking for it. Check in the browser that the webinar is still going on. Keep this window open.",
+    st_room_rec_earlier="Recording...  saved so far: {t} (hours:minutes:seconds). The webinar had already begun: the earlier part ({e}) was still on the server and is saved too.",
+    st_room_done_earlier="Done! The recording ({t}) is saved as an MP4 in your download folder. The part before you pressed Start was taken from the server: check that the beginning is there.",
+    st_room_done_short="Done, but almost nothing was recorded: only {t} of video came from the website. Check the webinar in the browser and record it again. The MP4 and a copy (.ts) are in your download folder.",
     st_room_done_noaudio="Done, but WITHOUT SOUND, so this recording is not good. The .ts file in the download folder was kept. Please show this message to your helper.",
     st_room_done_late_gaps="Done, but not complete: the beginning is missing (the broadcast was already on air), and the rest may have gaps or end early. The recording ({t}) is in your download folder; the unprocessed copy (.ts) was kept too.",
     st_done_part="Not all videos were saved: {ok} of {n}. Try again, or ask your helper (page “Details for helper”).",
@@ -2920,7 +3134,7 @@ T = {
     st_converted="Готово! Файл MP4 сохранён рядом с исходным.",
     st_conv_failed="Преобразовать не получилось. Исходный файл не тронут.",
     nav_room="Записать вебинарную комнату", room_title="Записать вебинарную комнату",
-    room_help="1. Вставьте ссылку на вебинар (в адресе есть /room/ или /pl/webinar/show).\n2. Нажмите «Начать запись» ДО начала вебинара.\n3. Не закрывайте окно и не давайте компьютеру заснуть, пока не появится «Готово» (ноутбук: в розетке, крышка открыта). Около 1 ГБ на диске на час.\nЕсли прямой эфир уже идёт, начала не записать (готовая запись сохраняется целиком); для VK программа ждёт полную запись до 4 часов.\n«Остановить и сохранить»: до эфира отменяет, потом сохраняет.",
+    room_help="1. Вставьте ссылку на вебинар (/room/ или /pl/webinar/show) или на эфир VK.\n2. Нажмите «Начать запись» ДО начала вебинара.\n3. Не закрывайте окно и не давайте компьютеру заснуть, пока не появится «Готово» (ноутбук: в розетке, крышка открыта). Около 1 ГБ на диске на час.\nЕсли прямой эфир уже идёт, начала не записать (готовая запись сохраняется целиком); для VK программа ждёт полную запись до 4 часов.\n«Остановить и сохранить»: до эфира отменяет, потом сохраняет.",
     room_start="Начать запись", room_stop="Остановить и сохранить", recording="Запись...",
     st_room_signin="Захожу в комнату вебинара...",
     st_room_wait="Жду начала трансляции. Не закрывайте это окно.",
@@ -2955,7 +3169,7 @@ T = {
     room_close_ask="Идёт запись. Если закрыть программу сейчас, запись остановится, и файл MP4 "
                    "не будет создан (полная запись от VK тоже не скачается). Исходная копия (.ts) останется в папке загрузок; позже её можно "
                    "превратить в видео кнопкой «Сделать MP4». Всё равно закрыть?",
-    room_err_link="Эта ссылка не похожа на вебинар. В адресе должно быть /room/ (вебинарная комната) или /pl/webinar/show (страница вебинара школы). Скопируйте адрес страницы, где показывают вебинар.",
+    room_err_link="Эта ссылка не похожа на вебинар. В адресе должно быть /room/ (вебинарная комната) или /pl/webinar/show (страница вебинара школы), либо это должно быть видео или эфир VK. Скопируйте адрес страницы, где показывают вебинар.",
     room_err_gc_page="Страницу вебинара не удалось открыть. Сначала войдите на сайт школы («Вход на сайты») и повторите. Если у школы нет пароля, нажмите на этой странице кнопку «Школа просит ваше имя?».",
     room_err_gc_nostream="Нет адреса трансляции: школа, вероятно, не впустила программу. Если страница просит имя и почту, нажмите «Школа просит ваше имя?», потом «Начать запись». Есть пароль — «Вход на сайты».",
     room_err_gc_socket="Нет связи с каналом вебинара школы, поэтому запись НЕ идёт. Проверьте интернет и снова нажмите «Начать запись». Если время вебинара ещё не прошло, повторяйте и позовите помощника. (После конца вебинара школа его видео уже не показывает.)",
@@ -2975,7 +3189,7 @@ T = {
     enter_err_empty="Заполните адрес (он начинается с https://) и имя (и верную почту, если пишете её) и поставьте галочку.",
     enter_room_in_link="Ваши данные вставлены в ссылку комнаты. Нажмите «Начать запись».",
     enter_not_needed="Этой странице вход не нужен, поэтому ничего не отправлено. В «Записать вебинар» нажмите «Начать запись».",
-    d_webinar="Это страница вебинара. Откройте «Записать вебинар» и нажмите «Начать запись» (прямой эфир — до его начала).",
+    d_webinar="Это вебинар или прямой эфир. Откройте «Записать вебинар» и нажмите «Начать запись» (прямой эфир — до его начала).",
     scan_webinar="Это страница вебинара, а не список видео. Откройте «Записать вебинар» и вставьте ссылку там.",
     enter_err_form="На этой странице нет формы входа. Если в браузере вы уже внутри, используйте файл входа («Вход на сайты»: дополнение, вход на сайт, «Export»).",
     enter_err_fail="Школа не пустила программу. Проверьте имя и адрес и попробуйте ещё раз. Если снова не выйдет, добавьте файл входа или позовите помощника.",
@@ -2991,6 +3205,7 @@ T = {
                      "нажмите «Начать запись».",
     room_err_type="Эта комната показывает видео из источника, который программа пока не умеет "
                   "записывать. Сообщите тому, кто вам помогает, и назовите ему этот код: {vt}",
+    room_err_vk_link="VK не открыл это видео. Проверьте ссылку. Для закрытого эфира нужен файл входа: страница «Вход на сайты».",
     room_err_vk="Комната показывает видео из VK, но программа не смогла получить от VK адрес видео. "
                 "Возможно, видео ещё недоступно, или VK просит пройти проверку. Подождите пять минут "
                 "и снова нажмите «Начать запись». Если снова не получится, сообщите тому, кто вам "
@@ -3006,6 +3221,10 @@ T = {
     st_room_done_stopped="Готово. Вы остановили запись, поэтому того, что было дальше, в видео нет. MP4 ({t}) в папке загрузок.",
     d_disk="На диске нет места. Освободите место или выберите папку на другом диске (страница «Скачать видео», кнопка «Изменить») и повторите.",
     st_room_net_wait="Сервер видео не отвечает (пропал интернет?). Программа ждёт до 30 минут и продолжит сама. Не закрывайте это окно.",
+    st_room_silent="Уже минуту с сайта не приходит новое видео. Программа продолжает его искать. Проверьте в браузере, идёт ли вебинар. Не закрывайте это окно.",
+    st_room_rec_earlier="Идёт запись...  сохранено: {t} (часы:минуты:секунды). Вебинар уже начался: то, что было раньше ({e}), осталось на сервере и тоже сохраняется.",
+    st_room_done_earlier="Готово! Запись ({t}) сохранена как MP4 в папке загрузок. То, что было до нажатия «Начать запись», взято с сервера: проверьте, что начало на месте.",
+    st_room_done_short="Готово, но почти ничего не записалось: с сайта пришло только {t} видео. Проверьте вебинар в браузере и запишите ещё раз. MP4 и копия (.ts) в папке загрузок.",
     st_room_done_noaudio="Готово, но БЕЗ ЗВУКА, поэтому эта запись неудачная. Файл .ts в папке загрузок оставлен. Покажите это сообщение помощнику.",
     st_room_done_late_gaps="Готово, но запись неполная: нет начала вебинара (эфир уже шёл), а дальше могут быть пропуски или запись оборвалась раньше. Запись ({t}) лежит в папке загрузок; исходная копия (.ts) тоже оставлена.",
     st_done_part="Сохранены не все видео: {ok} из {n}. Попробуйте ещё раз или позовите помощника (раздел «Для помощника»).",
@@ -3218,6 +3437,25 @@ class CheckListbox(tk.Frame):
 #  One simple main screen for the user; everything else is a page reached
 #  from the menu on the left. Big text, light colours, one blue button.
 # ══════════════════════════════════════════════════════════════
+_awake = threading.local()                  # the Linux sleep blocker of each worker thread
+
+
+def _linux_awake(on):
+    """systemd-inhibit holds the block while `cat` runs; `cat` ends when its pipe closes, also if the program dies."""
+    try:
+        if on and shutil.which("systemd-inhibit"):
+            _awake.proc = subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--who=Video Downloader",
+                                            "--why=Downloading or recording", "cat"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+        elif not on and getattr(_awake, "proc", None):
+            proc, _awake.proc = _awake.proc, None
+            proc.stdin.close()
+            proc.wait(timeout=5)
+    except Exception:
+        pass
+
+
 def stays_awake(method):
     """The computer must not go to sleep while this worker thread runs."""
     @functools.wraps(method)
@@ -3257,11 +3495,11 @@ class App(tk.Tk):
         self.minsize(min(int(1000 * s), sw - 40), min(int(840 * s), sh - 90))
         self.configure(bg=C["bg"])
 
-        # Window / taskbar icon
-        self._icon_img = _logo_image(LOGO_ICON_B64)
-        if self._icon_img is not None:
+        # Window / taskbar icon: the program's own picture (the panda stays inside the window)
+        self._icon_imgs = [i for i in map(_logo_image, (APP_ICON_B64, APP_ICON_SMALL_B64)) if i is not None]
+        if self._icon_imgs:
             try:
-                self.iconphoto(True, self._icon_img)
+                self.iconphoto(True, *self._icon_imgs)
             except Exception:
                 pass
 
@@ -3308,6 +3546,10 @@ class App(tk.Tk):
         self._url_var.trace_add("write", self._url_changed)
 
         self._build()
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind_all(seq, self._wheel, add="+")
+        self.bind_all("<FocusIn>", self._see, add="+")
+        self.after(250,  self._watch_body)
         self.after(300,  self._rescan_cookies)
         self.after(700,  self._startup_report)
         self.after(900,  self._auto_paste)
@@ -3371,8 +3613,19 @@ class App(tk.Tk):
         content = tk.Frame(mid, bg=C["bg"])
         content.grid(row=0, column=1, sticky="nsew")
         content.grid_rowconfigure(0, weight=1); content.grid_columnconfigure(0, weight=1)
-        self._body = tk.Frame(content, bg=C["bg"])
-        self._body.grid(row=0, column=0, sticky="nsew", padx=24, pady=(16, 8))
+        # The pages live on a canvas, so that a low screen (a 1366x768 laptop) can scroll to their bottom
+        self._view = tk.Frame(content, bg=C["bg"])
+        self._view.grid(row=0, column=0, sticky="nsew", padx=24, pady=(16, 8))
+        self._view.grid_rowconfigure(0, weight=1); self._view.grid_columnconfigure(0, weight=1)
+        self._canvas = tk.Canvas(self._view, bg=C["bg"], highlightthickness=0, bd=0, width=1, height=1,
+                                 yscrollincrement=20)
+        self._canvas.grid(row=0, column=0, sticky="nsew")
+        self._vsb = ttk.Scrollbar(self._view, orient="vertical", command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._vsb.set)
+        self._body = tk.Frame(self._canvas, bg=C["bg"])
+        self._body_win = self._canvas.create_window(0, 0, window=self._body, anchor="nw")
+        self._body_size = None
+        self._canvas.bind("<Configure>", lambda _: self._fit_body())
         self._body.grid_rowconfigure(0, weight=1); self._body.grid_columnconfigure(0, weight=1)
         self._pages = {"main": self._page_main(), "scan": self._page_scan(),
                        "room": self._page_room(),
@@ -3500,6 +3753,8 @@ class App(tk.Tk):
         self._pages[name].grid()
         self._pages[name].tkraise()
         self._nav_refresh()
+        self._canvas.yview_moveto(0)
+        self.after_idle(self._fit_body)
         try:
             self.title(self.t("app_title") + " - " + self.t(dict((a, b) for a, b, _ in self.NAV_PAGES)[name]))
         except Exception:
@@ -3507,6 +3762,58 @@ class App(tk.Tk):
         kind, key, action, kw = self._status_state
         if kind == "idle" and key in self.READY_KEYS.values() and key != self._idle_key():
             self._set_status("idle", self._idle_key())
+
+    # ── SCROLLING OF THE PAGE AREA (only when the screen is too low) ─────────
+
+    def _fit_body(self):
+        """Give the open page all the space, or its own height with a scrollbar when that is more."""
+        page = getattr(self, "_pages", {}).get(getattr(self, "_page", ""))
+        if page is None:
+            return
+        vw, vh = self._canvas.winfo_width(), self._canvas.winfo_height()
+        if vh <= 1:
+            return
+        need = page.winfo_reqheight()
+        if (vw, vh, need) == self._body_size:
+            return
+        self._body_size = (vw, vh, need)
+        self._canvas.itemconfigure(self._body_win, width=vw, height=max(vh, need))
+        self._canvas.configure(scrollregion=(0, 0, vw, max(vh, need)))
+        if need > vh:
+            self._vsb.grid(row=0, column=1, sticky="ns")
+        else:
+            self._vsb.grid_remove()
+            self._canvas.yview_moveto(0)
+
+    def _watch_body(self):
+        """A text that grew does not tell the canvas, so look a few times a second."""
+        try:
+            self._fit_body()
+        except tk.TclError:
+            pass                                   # the window is being rebuilt or closed
+        self.after(250, self._watch_body)
+
+    def _in_pages(self, widget):
+        return not isinstance(widget, str) and str(widget).startswith(str(self._body) + ".")
+
+    def _wheel(self, e):
+        w = e.widget
+        if not self._in_pages(w) and w is not self._canvas:
+            return
+        if not self._vsb.winfo_ismapped() or w.winfo_class() in ("Listbox", "Text", "TCombobox"):
+            return                                 # lists and the log scroll themselves
+        up = e.num == 4 or getattr(e, "delta", 0) > 0              # X11 sends buttons 4 / 5
+        self._canvas.yview_scroll(-3 if up else 3, "units")
+
+    def _see(self, e):
+        """Tab moved to a control below or above the visible part: bring it into view."""
+        w = e.widget
+        if not self._in_pages(w) or not self._vsb.winfo_ismapped():
+            return
+        y = w.winfo_rooty() - self._body.winfo_rooty()
+        top, vh, total = self._canvas.canvasy(0), self._canvas.winfo_height(), self._body.winfo_height()
+        if y < top or y + w.winfo_height() > top + vh:
+            self._canvas.yview_moveto(max(0, y + w.winfo_height() - vh + 8) / max(1, total))
 
     def _page_top(self, parent, title_key):
         """The page title (the left menu replaces the old "Back" button)."""
@@ -3817,7 +4124,7 @@ class App(tk.Tk):
     def _to_room(self):
         """The "Record a webinar" button under a webinar link: that page, with the link already in its box."""
         link = self._url_var.get().strip()
-        if is_gc_webinar_link(link) and not self._running:
+        if (is_gc_webinar_link(link) or vk_link_page(link)) and not self._running:
             self._room_var.set(link)
         self._show("room")
         if not self._running:
@@ -4598,6 +4905,8 @@ class App(tk.Tk):
             # show the page's own name instead
             if n > 1 or re.fullmatch(r"[0-9a-f]{32}", title):
                 title = url.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or title
+            if vk_link_page(url):
+                refuse_live(i)                  # a running broadcast: the way to "Record a webinar" is offered
             host = host_of(url) if n else host_of(i.get("webpage_url") or url)
             length = _dur(i.get("duration", 0)) if n <= 1 else ""
             self.after(0, lambda: self._url_ok(title, host, length, n))
@@ -4614,6 +4923,8 @@ class App(tk.Tk):
         self._url_checking = False
         key, tag, action = self._diagnose(err)
         self._log(f"Link check failed: {clean(err)[:200]}", "warn")
+        if key == "d_not_yet" and vk_link_page(self._url_var.get()):
+            action = "room"                             # not begun yet: recording it is what one wants
         self._url_state = ("fail", key, tag); self._render_url_info()
         if not self._running:
             if action == "room":                    # a webinar page: the way there is offered as soon as the link is checked
@@ -4681,7 +4992,7 @@ class App(tk.Tk):
         if not link:
             self._set_status("warn", "no_link"); return
         try:
-            if not is_gc_webinar_link(link):
+            if not is_gc_webinar_link(link) and not vk_link_page(link):
                 room_split_link(link)
         except RoomError as e:
             self._set_status("warn", e.key); return
@@ -4749,6 +5060,9 @@ class App(tk.Tk):
             if vod and not self._fetching_full and not self._late_start:
                 self._set_status("busy", "st_room_rec_vod", t=fmt_hms(secs), total=fmt_hms(vod))
                 return
+            if getattr(self, "_earlier", "") and not self._fetching_full:
+                self._set_status("busy", "st_room_rec_earlier", t=fmt_hms(secs), e=self._earlier)
+                return
             self._set_status("busy", "st_room_getting_full" if self._fetching_full
                              else "st_room_rec_late" if self._late_start else "st_room_rec", t=fmt_hms(secs))
 
@@ -4762,6 +5076,20 @@ class App(tk.Tk):
             self._room_shown = 0.0
             if back:
                 self._set_status("busy", back)
+
+    def _room_silent(self, on):
+        """No new video has arrived for a minute / it arrives again."""
+        if not self._room_active or self._room_stop.is_set():
+            return
+        if on:
+            self._set_status("warn", "st_room_silent")
+        else:
+            self._room_shown = 0.0
+
+    def _room_earlier(self, seconds):
+        """The server still had the part before Start was pressed: the recording is not a late one after all."""
+        if seconds >= 30:
+            self._earlier, self._late_start = fmt_hms(seconds), False
 
     def _room_converting(self):
         self._room_active = False
@@ -4795,6 +5123,8 @@ class App(tk.Tk):
         """How the recording ended -> (status kind, wording key, values)."""
         t = fmt_hms(real or res["seconds"])
         total = getattr(self, "_room_vod_total", 0) or res.get("total", 0)     # a ready recording: its whole length
+        if not total and res["seconds"] < min(res.get("elapsed", 0) * 0.2, 300):     # the stream stood still
+            return "warn", "st_room_done_short", {"t": t}
         if res["reason"] == "lost" or (res["reason"] == "stopped" and total and res["seconds"] < total - 5):
             if getattr(self, "_late_start", False):
                 return "warn", "st_room_done_late_gaps", {"t": t}
@@ -4850,14 +5180,18 @@ class App(tk.Tk):
                     say(f"   Could not remove the separate sound file: {clean(e)[:100]}", "warn")
             self._done_note = (("warn", "st_room_done_late_nofull" if self._wait_nofull else "st_room_done_late", note[2])
                                if self._late_start else ("warn", "st_room_done_stopped", note[2])
-                               if getattr(self, "_stopped_by_user", False) else ("ok", "st_room_done", note[2]))
+                               if getattr(self, "_stopped_by_user", False)
+                               else ("ok", "st_room_done_earlier" if getattr(self, "_earlier", "") else "st_room_done", note[2]))
         else:
             say(f"   MP4 length {fmt_hms(b)} vs recording {fmt_hms(a)}: the .ts file was kept", "warn")
             self._done_note = ("warn", "st_room_done_late_gaps" if self._late_start else "st_room_done_check", note[2])
 
     @staticmethod
     def _keep_awake(on):
-        """Ask Windows not to go to sleep (the call belongs to the calling thread)."""
+        """Ask the system not to go to sleep (the call belongs to the calling thread)."""
+        if sys.platform.startswith("linux"):
+            _linux_awake(on)
+            return
         if sys.platform != "win32":
             return
         try:
@@ -4907,6 +5241,7 @@ class App(tk.Tk):
         self._waiting_full = False
         self._fetching_full = False
         self._wait_nofull = False
+        self._earlier = ""                                  # how much of the part before Start came from the server
         self._rec_started = False                           # True once video is being saved: "Stop" then asks first
         self._saving_sound = False
         first = {}                                          # what VK said about the video when the recording started
@@ -4915,6 +5250,8 @@ class App(tk.Tk):
         live_sound, kinescope_live = "", False              # a running broadcast whose sound is a separate playlist
         url = ""
         fetch = None
+        vk_page = "" if is_gc_webinar_link(link) else vk_link_page(link)       # a VK video / live link, no room around it
+        vt = ref = ""
 
         def take_kinescope(embed):
             """Wait for the video of a Kinescope player and set up its recording. False if Stop was pressed first."""
@@ -4977,9 +5314,15 @@ class App(tk.Tk):
                     say("   On air")
                     if on_air_at_first:
                         self._late_start = True
-                        say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
+                        say("   The broadcast was already on air when the recording was started: its beginning is taken from the server, if it still has it", "warn")
                     fetch = lambda u, o=origin: gc_fetch(u, o)
-                    gc_live = lambda: gc_live_refresh(jwt, origin)
+                    in_use = [url]
+
+                    def gc_live(moving=False, j=jwt, o=origin):
+                        new = gc_live_refresh(j, o, prefer=in_use[0], moving=moving)
+                        if new:
+                            in_use[0] = new
+                        return new
                 else:
                     url, title = gc_webinar_stream(link, cookie, self._ssl_ctx(), page=page)
                     say("   Webinar page read (the school's own broadcast)")
@@ -4987,6 +5330,23 @@ class App(tk.Tk):
                         self.after(0, lambda: self._room_end("st_room_cancel")); return
                     say("   On air")
                     fetch = lambda u, o=origin: gc_fetch(u, o)
+            elif vk_page:
+                self.after(0, lambda: self._set_status("busy", "st_room_wait"))
+                say("   A VK video link: " + urllib.parse.urlsplit(vk_page).path)
+                got = vk_wait_for_live(vk_page, stop, self._cookie_file_for(vk_page) or "", log=say)
+                if got is None:
+                    self.after(0, lambda: self._room_end("st_room_cancel")); return
+                url, info = got
+                vt, ref, title = "vk", vk_page, info.get("title") or ""
+                first.update(is_live=info.get("is_live"), duration=info.get("duration"))
+                if info.get("is_live") is False:
+                    self._room_vod_total = int(info.get("duration") or 0)
+                    say("   This is a finished video: it is saved from its very start", "info")
+                else:
+                    say("   On air")
+                    self._late_start = bool(info.get("late"))
+                    if self._late_start:
+                        say("   The broadcast was already on air when the recording was started: its beginning cannot be recorded", "warn")
             else:
                 session = http.cookiejar.CookieJar()
                 room, init = room_signin(link, jar=session)
@@ -5063,7 +5423,7 @@ class App(tk.Tk):
             self.after(0, lambda: self._room_progress(0))
             renew = {}
             self._room_idle_min = 3
-            if not is_gc_webinar_link(link) and (vt or "").lower() == "vk":
+            if not is_gc_webinar_link(link) and (vt or "").lower() == "vk" and not (vk_page and first.get("is_live") is False):
                 # VK: the stream address is asked for again every 20 minutes and whenever the stream looks stuck; a pause in
                 # the broadcast does not end the recording (15 minutes without a piece do); "no longer live" = the end.
                 renew = dict(refresh=lambda: stream_from_setting(
@@ -5071,7 +5431,10 @@ class App(tk.Tk):
                     refresh_every=20 * 60.0, idle_end=15 * 60.0)
                 self._room_idle_min = 15
             if gc_live:                                    # school live stream: the address is asked for again like VK's
-                renew = dict(refresh=gc_live, refresh_every=20 * 60.0, idle_end=15 * 60.0)
+                renew = dict(refresh=gc_live, stuck=lambda: gc_live(moving=True), refresh_every=20 * 60.0,
+                             idle_end=15 * 60.0, refresh_stale=20.0, follow_master=True, numbered=True,
+                             silent=lambda on: self.after(0, lambda: self._room_silent(on)),
+                             earlier=lambda sec: self.after(0, lambda: self._room_earlier(sec)))
                 self._room_idle_min = 15
             if kinescope_live:                             # a pause in the broadcast does not end the recording
                 renew = dict(idle_end=15 * 60.0)
@@ -5505,6 +5868,8 @@ class App(tk.Tk):
                 with yt_dlp.YoutubeDL(o2) as y:
                     i = y.extract_info(u, download=True)    # one extraction: info and download
                     self.after(0, lambda t=(i or {}).get("title", "?"): self._log(f"   {t}"))
+            if vk_link_page(url):
+                o = dict(o, match_filter=refuse_live)
             run_into_free_names(o, run)                     # a file with the same name is never overwritten: "name (1)"
             return True
         meta = {}
@@ -5541,6 +5906,8 @@ class App(tk.Tk):
         self._set_busy(False)
         self._prog.set(0)
         key, tag, action = self._diagnose(msg)
+        if key == "d_not_yet" and vk_link_page(self._url_var.get()):
+            action = "room"
         self._log("✘  " + T["en"][key], "err")
         self._log("   " + clean(msg)[:300], "plain")
         self._set_status(tag, key, action=action)

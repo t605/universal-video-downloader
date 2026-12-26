@@ -10,7 +10,9 @@ import json
 import os
 import struct
 import sys
+import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -802,6 +804,140 @@ class SchoolLiveStream(unittest.TestCase):
         self.assertIn(b'name="jwt"\r\n\r\nTOK\r\n', seen["data"])
         self.assertTrue(seen["headers"]["Content-Type"].startswith("multipart/form-data; boundary="))
         self.assertEqual((seen["headers"]["Origin"], seen["headers"]["Referer"]), ("https://s.example", "https://s.example/"))
+
+
+# -- 9.37: a school gave two streams, the first answered but stood still (found 2026-12-21 on a real webinar) --
+def _live_media(first, count=3, endlist=False):
+    out = ["#EXTM3U", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:%d" % first]
+    for i in range(first, first + count):
+        out += ["#EXTINF:2.0,", "seg_%06d.ts" % i]
+    if endlist:
+        out.append("#EXT-X-ENDLIST")
+    return ("\n".join(out) + "\n").encode()
+
+
+LIVE_MASTER = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=854x480\nv480/media.m3u8\n"
+
+
+class TwoStreams:
+    """a.example answers but never moves, b.example moves one piece on every look; b ends at `end`."""
+    A, B = "https://a.example/live/m.m3u8", "https://b.example/live/m.m3u8"
+
+    def __init__(self, start=10, end=20, oldest=None, frozen_media=False):
+        self.n, self.end, self.oldest, self.frozen_media = start, end, oldest, frozen_media
+
+    def __call__(self, url):
+        if url.endswith("/m.m3u8"):
+            if self.frozen_media and url == self.B:
+                self.n = min(self.n + 1, self.end)
+            return LIVE_MASTER
+        if url.endswith("media.m3u8"):
+            if url.startswith("https://a."):
+                return _live_media(456)
+            if not self.frozen_media:
+                self.n = min(self.n + 1, self.end)
+            return _live_media(self.n, endlist=self.n >= self.end)
+        num = int(url.rsplit("seg_", 1)[1].split(".")[0])
+        if self.oldest is not None and num < self.oldest:
+            raise vd.HttpStatusError(403)
+        return b"%d|" % num
+
+
+def _numbers(path):
+    with open(path, "rb") as f:
+        return [int(x) for x in f.read().split(b"|") if x.isdigit()]
+
+
+def _both():
+    return SchoolLiveStream.post_of({"status": "ok", "tasks": [{"playlists": [TwoStreams.A, TwoStreams.B]}]})
+
+
+class StalledLiveStream(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.out = os.path.join(self.dir, "r.ts")
+
+    def rec(self, url, net, **kw):
+        kw.setdefault("poll", 0.01); kw.setdefault("idle_end", 1.0); kw.setdefault("retries", 2)
+        kw.setdefault("sleep", lambda s: time.sleep(0.005))
+        return vd.RoomRecorder(url, self.out, threading.Event(), fetch=net, **kw)
+
+    def wait(self, net, look=0.01):
+        return vd.gc_wait_for_live(SchoolLiveStream.TOKEN, "https://s.example", threading.Event(), poll=0.01,
+                                   post=_both(), get=net, look=look)
+
+    def refresh(self, **kw):
+        return vd.gc_live_refresh(SchoolLiveStream.TOKEN, "https://s.example", _both(), TwoStreams(), **kw)
+
+    def test_the_stream_that_moves_is_chosen_not_the_first_that_answers(self):
+        self.assertEqual(self.wait(TwoStreams())[0], TwoStreams.B)
+
+    def test_if_nothing_ever_moves_the_first_answering_one_is_still_used(self):
+        net = lambda u: LIVE_MASTER if u.endswith("/m.m3u8") else _live_media(456)
+        self.assertEqual(self.wait(net, look=0.001)[0], TwoStreams.A)
+
+    def test_a_quick_renewal_stays_on_the_chosen_server(self):
+        self.assertEqual(self.refresh(prefer=TwoStreams.B), TwoStreams.B)
+
+    def test_a_renewal_for_a_stuck_stream_takes_the_moving_one(self):
+        self.assertEqual(self.refresh(moving=True, look=0.01), TwoStreams.B)
+
+    def test_the_recording_leaves_a_stream_that_stops(self):
+        res = self.rec(TwoStreams.A, TwoStreams(), idle_end=3.0, stuck=lambda: TwoStreams.B,
+                       refresh=lambda: TwoStreams.A, refresh_stale=0.05).run()
+        self.assertEqual(res["reason"], "endlist")
+        self.assertEqual(_numbers(self.out)[-1], 22)
+
+    def test_the_main_list_is_read_again_when_the_piece_list_is_a_snapshot(self):
+        class Snapshot(TwoStreams):
+            """The piece list's address changes with every main list; an old address never moves."""
+            def __call__(s, url):
+                if url.endswith("/m.m3u8"):
+                    s.n = min(s.n + 1, s.end)
+                    return LIVE_MASTER.replace(b"v480/media", b"v480/%d/media" % s.n)
+                if url.endswith("media.m3u8"):
+                    n = int(url.split("/")[-2])
+                    return _live_media(n, endlist=n >= s.end)
+                return TwoStreams.__call__(s, url)
+        res = self.rec(TwoStreams.B, Snapshot(), follow_master=True).run()
+        self.assertEqual(res["reason"], "endlist")
+        self.assertEqual(_numbers(self.out), list(range(11, 23)))
+
+    def test_the_earlier_part_is_taken_from_the_server(self):
+        res = self.rec(TwoStreams.B, TwoStreams(start=40, end=45, oldest=7), numbered=True).run()
+        self.assertEqual(_numbers(self.out), list(range(7, 48)))
+        self.assertEqual((res["earlier"], res["skipped"], res["failed"]), (34, 0, 0))
+
+    def test_pieces_that_left_the_window_are_fetched_by_number(self):
+        lists = [_live_media(5), _live_media(20, endlist=True)]
+
+        def net(url):
+            if url.endswith("m.m3u8"):
+                return lists.pop(0) if len(lists) > 1 else lists[0]
+            return b"%d|" % int(url.rsplit("seg_", 1)[1].split(".")[0])
+        res = self.rec(TwoStreams.B, net, numbered=True).run()
+        self.assertEqual(_numbers(self.out), list(range(0, 23)))
+        self.assertEqual(res["skipped"], 0)
+
+    def test_a_silent_stream_is_reported_while_recording(self):
+        said = []
+        net = lambda u: _live_media(456) if u.endswith("m.m3u8") else b"x|"
+        self.rec(TwoStreams.A, net, idle_end=0.4, silent=said.append, silent_after=0.05).run()
+        self.assertEqual(said, [True])
+
+    def test_a_recording_much_shorter_than_the_time_spent_is_not_a_success(self):
+        from types import SimpleNamespace
+        app = SimpleNamespace(_late_start=False, _room_vod_total=0, _room_idle_min=15, _stopped_by_user=True)
+        res = {"segments": 3, "seconds": 6.0, "failed": 0, "skipped": 0, "reason": "stopped", "elapsed": 1800.0}
+        kind, key, _kw = vd.App._room_done_note(app, res, True, 6.0)
+        self.assertEqual((kind, key), ("warn", "st_room_done_short"))
+        res["seconds"] = 1700.0
+        self.assertNotEqual(vd.App._room_done_note(app, res, True, 1700.0)[1], "st_room_done_short")
+
+    def test_the_new_texts_exist_in_both_languages(self):
+        for lang in ("en", "ru"):
+            for key in ("st_room_done_short", "st_room_silent", "st_room_rec_earlier", "st_room_done_earlier"):
+                self.assertTrue(vd.T[lang].get(key), (lang, key))
 
 
 # ── 9.33: a page whose video only "Record a webinar" can save must lead the user there ──────────────────

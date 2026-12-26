@@ -1,5 +1,5 @@
 ===============================================================
-  UNIVERSAL VIDEO DOWNLOADER                       version 9.36
+  UNIVERSAL VIDEO DOWNLOADER                       version 9.39
   Saves videos from the internet to your computer, in 480p
 ===============================================================
 
@@ -149,7 +149,8 @@ after the other:
      -> press "Next".
   2. "Select Additional Tasks". There is a tick box
      "Create a desktop shortcut". Leave it ticked. You get a
-     picture of a white panda on your Desktop.
+     picture of a video camera with a green arrow on your
+     Desktop.
      -> press "Next".
   3. "Ready to Install" -> press "Install".
   4. "Installing". A bar fills up. Wait. This takes from a few
@@ -175,7 +176,7 @@ The installation is done. You can delete the Setup file or
 keep it. You need it again only to install again.
 
 HOW TO START THE PROGRAM LATER
-  * Double-click the white panda picture "Universal Video
+  * Double-click the camera picture "Universal Video
     Downloader" on the Desktop, or
   * Press the Windows key on your keyboard, type  Universal
     (or  Video ) and press Enter.
@@ -1030,11 +1031,28 @@ long time and a lot of disk space.
 
 VK LIVE BROADCASTS
 ------------------
-Links that look like  vkvideo.ru/live-123_456  (a live
-broadcast or its recording) work like any other VK video: paste
-the link and press the blue button. VK sometimes shows a "bot
+Links look like  vkvideo.ru/live-123_456  or
+vkvideo.ru/video-123_456 .
+
+A broadcast that has not begun yet, or is running now: open
+"Record a webinar", paste the link and press "Start recording"
+BEFORE the broadcast begins (new in 9.38). The program waits,
+records, and stops when the broadcast ends. If you start late,
+it waits for VK to publish the full recording, as for a webinar
+room. If you paste such a link on the first page, the program
+shows a "Record a webinar" button that takes you there.
+
+A finished broadcast: paste the link on the first page and press
+the blue button, like any other video. VK sometimes shows a "bot
 check" instead when it gets many requests in a row; if that
 happens, wait a few minutes and try again.
+
+If a recording made on the first page is cut off (the program is
+closed or the download fails), a large unfinished video is no
+longer deleted: it is kept beside your videos with
+"(unfinished)" in its name (new in 9.38). After a failed
+download this happens at once; if the program was closed, it
+happens at a later download, a day or more afterwards.
 
 CONVERTING A RECORDING TO MP4
 -----------------------------

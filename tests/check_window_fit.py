@@ -11,6 +11,7 @@ import os
 import runpy
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPARE_MIN = 8   # pixels of free space we want to keep, so another font rendering cannot clip a page
@@ -43,9 +44,9 @@ for size in ("default", "min"):
             app.update()
             app.update_idletasks()
             p = app._pages[page]
-            spare = app._body.winfo_height() - p.winfo_reqheight()
+            spare = app._view.winfo_height() - p.winfo_reqheight()
             lowest = max(c.winfo_y() + c.winfo_height() for c in p.winfo_children())
-            ok = spare >= SPARE_MIN and lowest <= app._body.winfo_height()
+            ok = spare >= SPARE_MIN and lowest <= app._view.winfo_height()
             if not ok:
                 bad += 1
             print(f"{size:7} {lang} {page:8} {app.winfo_width()}x{app.winfo_height()}  spare {spare:4} px  {'ok' if ok else 'CLIPPED'}")
@@ -56,7 +57,7 @@ STATUS_KEYS = [("busy", "st_room_wait_full", dict(h=4, w="3:59:59", r="3:59:59")
                ("warn", "st_room_done_skipped", dict(n=12)), ("warn", "st_room_done_check", dict(t="2:28:34")),
                ("err", "room_err_gc_nostream", {}), ("err", "room_err_enc", {}),
                ("warn", "st_room_done_late_gaps", dict(t="2:28:34")), ("warn", "st_room_done_noaudio", {}),
-               ("err", "room_err_audio", {}), ("err", "room_err_sound", {}), ("busy", "st_room_rec_sound", {}), ("warn", "st_done_part", dict(ok=11, n=13)), ("warn", "d_no_player", {}), ("warn", "st_room_net_wait", {}), ("err", "d_disk", {}), ("warn", "st_room_done_cut", dict(t="2:28:34", total="2:43:39")), ("warn", "st_room_done_stopped", dict(t="2:28:34"))]
+               ("err", "room_err_audio", {}), ("err", "room_err_sound", {}), ("busy", "st_room_rec_sound", {}), ("warn", "st_done_part", dict(ok=11, n=13)), ("warn", "d_no_player", {}), ("warn", "st_room_net_wait", {}), ("err", "d_disk", {}), ("warn", "st_room_done_cut", dict(t="2:28:34", total="2:43:39")), ("warn", "st_room_done_stopped", dict(t="2:28:34")), ("warn", "st_room_silent", {}), ("busy", "st_room_rec_earlier", dict(t="2:28:34", e="1:02:58")), ("ok", "st_room_done_earlier", dict(t="2:28:34")), ("warn", "st_room_done_short", dict(t="0:00:06"))]
 for lang in ("ru", "en"):
     if app._lang != lang:
         app._switch_lang()
@@ -70,7 +71,7 @@ for lang in ("ru", "en"):
         app.update()
         app.update_idletasks()
         p = app._pages["room"]
-        spare = app._body.winfo_height() - p.winfo_reqheight()
+        spare = app._view.winfo_height() - p.winfo_reqheight()
         ok = spare >= SPARE_MIN
         if not ok:
             bad += 1
@@ -88,13 +89,41 @@ for lang in ("ru", "en"):
             app._set_status("ok", key)
         app.update()
         app.update_idletasks()
-        spare = app._body.winfo_height() - app._pages[page].winfo_reqheight()
+        spare = app._view.winfo_height() - app._pages[page].winfo_reqheight()
         ok = spare >= SPARE_MIN
         if not ok:
             bad += 1
         print(f"9.33    {lang} {key:26} {app.winfo_width()}x{app.winfo_height()}  spare {spare:4} px  {'ok' if ok else 'CLIPPED'}")
     app._url_state = None
     app._render_url_info()
+
+# A small laptop screen (1366x768, added 2026-12-23): the window gets about 678 px. A page may be taller than the
+# space, but then it must scroll, and its bottom must come into view at the end of the scroll.
+for lang in ("ru", "en"):
+    if app._lang != lang:
+        app._switch_lang()
+        app.update()
+        app._read_clip = lambda: ""
+    app.minsize(1000, 600)
+    app.geometry("1000x678")
+    for page in ("main", "scan", "room", "cookies", "details"):
+        app._show(page)
+        app.update()
+        until = time.time() + 0.7          # the page area looks at its height a few times a second
+        while time.time() < until:
+            app.update()
+            time.sleep(0.02)
+        p = app._pages[page]
+        view = app._view
+        canvas = app._canvas
+        canvas.yview_moveto(1.0)
+        app.update()
+        hidden = p.winfo_rooty() + p.winfo_reqheight() - (view.winfo_rooty() + view.winfo_height())
+        ok = hidden <= 1
+        if not ok:
+            bad += 1
+        print(f"small   {lang} {page:8} {app.winfo_width()}x{app.winfo_height()}  hidden {max(0, hidden):4} px  {'ok' if ok else 'CLIPPED'}")
+        canvas.yview_moveto(0.0)
 app.destroy()
 print("pages clipped:", bad)
 sys.exit(1 if bad else 0)

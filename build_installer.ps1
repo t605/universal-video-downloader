@@ -14,7 +14,7 @@
 #   2. README.txt "version X.Y" must equal APP_VER in VideoDownloader.py
 #   3. ISCC.exe is found; the installer script and this script are ASCII + CRLF
 #   4. a private build environment is created in the work folder; the packages are installed in it
-#   5. PyInstaller builds the one-folder program (windowed, logo icon)
+#   5. PyInstaller builds the one-folder program (windowed, program icon)
 #   6. the built folder is checked (exe, FFmpeg, yt-dlp present; no private or development file in it)
 #   7. Inno Setup compiles UniversalVideoDownloader-Setup.exe
 #   8. the Setup file is checked and moved to <Dest>
@@ -92,8 +92,8 @@ try {
     if ($bp.Count -gt 0) { throw ("Byte check failed:`r`n  " + ($bp -join "`r`n  ")) }
     if (-not (Test-Path -LiteralPath (Join-Path $src "THIRD-PARTY-NOTICES.txt"))) { throw "THIRD-PARTY-NOTICES.txt is missing." }
     foreach ($need in @("LICENSE", "README_RU.txt")) { if (-not (Test-Path -LiteralPath (Join-Path $src $need))) { throw "$need is missing." } }
-    $ico = Join-Path $src "installer\logo.ico"
-    if (-not (Test-Path -LiteralPath $ico)) { throw "installer\logo.ico is missing." }
+    $ico = Join-Path $src "installer\app.ico"
+    if (-not (Test-Path -LiteralPath $ico)) { throw "installer\app.ico is missing." }
 
     Write-Host "[4/8] Preparing the private build environment (PyInstaller $pyInstallerVersion, yt-dlp, truststore, imageio-ffmpeg)..."
     New-Item -ItemType Directory -Force -Path $Work | Out-Null

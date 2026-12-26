@@ -2,7 +2,7 @@
 ; Do not compile this by hand: build_installer.ps1 builds the PyInstaller folder first and passes the defines:
 ;   /DAppVer=<version>        version (same as APP_VER in VideoDownloader.py)
 ;   /DSourceDir=<folder>     the PyInstaller one-folder output (contains VideoDownloader.exe)
-;   /DProjectDir=<folder>    the project folder (README.txt, installer\logo.ico)
+;   /DProjectDir=<folder>    the project folder (README.txt, installer\app.ico)
 ;
 ; What the Setup does:
 ;   - installs the program for the CURRENT USER only (no administrator rights) into
@@ -47,7 +47,7 @@ VersionInfoProductName=Universal Video Downloader
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=UniversalVideoDownloader-Setup
-SetupIconFile={#ProjectDir}\installer\logo.ico
+SetupIconFile={#ProjectDir}\installer\app.ico
 UninstallDisplayIcon={app}\VideoDownloader.exe
 Compression=lzma2
 SolidCompression=yes
@@ -67,7 +67,7 @@ Source: "{#ProjectDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\README_RU.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#ProjectDir}\installer\logo.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ProjectDir}\installer\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Universal Video Downloader"; Filename: "{app}\VideoDownloader.exe"; AppUserModelID: "MY.VideoDownloader"
@@ -79,6 +79,7 @@ Name: "{autodesktop}\Universal Video Downloader"; Filename: "{app}\VideoDownload
 Filename: "{app}\VideoDownloader.exe"; Description: "{cm:LaunchProgram,Universal Video Downloader}"; Flags: nowait postinstall skipifsilent
 
 [InstallDelete]
+Type: files; Name: "{app}\logo.ico"
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{localappdata}\VideoDownloader\engine"
 

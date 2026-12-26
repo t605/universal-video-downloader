@@ -46,12 +46,24 @@ if ($testCode -eq 0) {
     cmd /c "python -W ignore tests\test_webinar.py 2>&1" | Out-Host
     $testCode = $LASTEXITCODE
 }
+if ($testCode -eq 0) {
+    cmd /c "python -W ignore tests\test_linux.py 2>&1" | Out-Host
+    $testCode = $LASTEXITCODE
+}
+if ($testCode -eq 0) {
+    cmd /c "python -W ignore tests\test_vk.py 2>&1" | Out-Host
+    $testCode = $LASTEXITCODE
+}
+if ($testCode -eq 0) {
+    cmd /c "python -W ignore tests\test_icon.py 2>&1" | Out-Host
+    $testCode = $LASTEXITCODE
+}
 if ($testCode -eq 0 -and (Test-Path "tests\test_shipped.py")) {   # private check (not in the public copy)
     cmd /c "python -W ignore tests\test_shipped.py 2>&1" | Out-Host
     $testCode = $LASTEXITCODE
 }
 Pop-Location
-if ($testCode -ne 0) { throw "tests\test_room.py, test_audio.py, test_login.py, test_scan.py, test_engine.py, test_texts.py or test_webinar.py failed - release not built." }
+if ($testCode -ne 0) { throw "tests\test_room.py, test_audio.py, test_login.py, test_scan.py, test_engine.py, test_texts.py, test_webinar.py, test_linux.py, test_vk.py or test_icon.py failed - release not built." }
 
 $py = Get-Content (Join-Path $src "VideoDownloader.py") -Raw -Encoding UTF8
 if ($py -notmatch 'APP_VER\s*=\s*"([^"]+)"') { throw "APP_VER not found in VideoDownloader.py" }
@@ -82,3 +94,12 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $zip
 Remove-Item $stage -Recurse -Force
 Write-Host "Release built: $zip  (version $ver)"
+
+# 5. the Linux Mint installer (.deb) and the tar.gz for Google Drive: in dist\linux, not beside the Windows files
+$sh = [IO.File]::ReadAllBytes((Join-Path $src "VideoDownloader.sh"))
+if ($sh | Where-Object { $_ -eq 13 -or $_ -gt 127 }) { throw "VideoDownloader.sh must be ASCII with LF line endings." }
+if (-not ((Get-Content (Join-Path $src "README_LINUX.txt") -TotalCount 3 -Encoding UTF8) -match "$([regex]::Escape($ver))")) {
+    throw "README_LINUX.txt header does not say $ver - update it first."
+}
+python (Join-Path $src "installer\build_deb.py") (Join-Path $src "dist\linux")
+if ($LASTEXITCODE -ne 0) { throw "installer\build_deb.py failed - no Linux installer." }
