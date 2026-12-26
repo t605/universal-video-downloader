@@ -908,6 +908,17 @@ class StalledLiveStream(unittest.TestCase):
         self.assertEqual(_numbers(self.out), list(range(7, 48)))
         self.assertEqual((res["earlier"], res["skipped"], res["failed"]), (34, 0, 0))
 
+    def test_a_long_catch_up_is_not_taken_for_a_silent_stream(self):
+        # joined late on a slow line: fetching the earlier part takes longer than idle_end, the broadcast goes on
+        class SlowLine(TwoStreams):
+            def __call__(s, url):
+                if not url.endswith(".m3u8"):
+                    time.sleep(0.05)
+                return TwoStreams.__call__(s, url)
+        res = self.rec(TwoStreams.B, SlowLine(start=40, end=45, oldest=7), numbered=True, workers=1).run()
+        self.assertEqual(res["reason"], "endlist")
+        self.assertEqual(_numbers(self.out), list(range(7, 48)))
+
     def test_pieces_that_left_the_window_are_fetched_by_number(self):
         lists = [_live_media(5), _live_media(20, endlist=True)]
 

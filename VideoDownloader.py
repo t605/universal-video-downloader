@@ -34,7 +34,7 @@
 
 import os, sys, re, ssl, glob, time, json, shutil, argparse, subprocess, threading
 import webbrowser, urllib.request, urllib.parse, urllib.error, http.client
-import base64, socket, struct, http.cookiejar, atexit, functools
+import base64, socket, struct, http.cookiejar, atexit, functools, unicodedata
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
@@ -900,8 +900,14 @@ def discover_cookies() -> list:
     return sorted(hits, key=lambda x: x[1], reverse=True)
 
 def host_of(url) -> str:
-    m = re.search(r"https?://([^/]+)", url or "")
-    return re.sub(r"^www\.", "", m.group(1).lower()) if m else ""
+    """The host (and :port) of a web address, without "www.". Cookies are chosen by it, so it ends where urllib ends
+    it (at / ? #), and an address that hides another host (user@, backslash, %xx, look-alike signs) has none: ""."""
+    m = re.search(r"https?://([^/?#]+)", url or "")
+    host = m.group(1) if m else ""
+    for form in (host, unicodedata.normalize("NFKC", host)):
+        if not re.fullmatch(r"(\[[0-9A-Fa-f:.]+\]|[^\[\]:@\\/?#%\s]+)(:\d*)?", form):
+            return ""
+    return re.sub(r"^www\.", "", host.lower())
 
 def is_youtube(url) -> bool:
     return "youtube.com" in (url or "") or "youtu.be" in (url or "")
@@ -2805,6 +2811,7 @@ class RoomRecorder:
                 elif not quiet and not todo and time.time() - last_growth >= self.silent_after:
                     quiet = True
                     self.silent(True)
+                caught_up = bool(todo)
                 while todo:
                     if self.stop.is_set():
                         break
@@ -2828,6 +2835,8 @@ class RoomRecorder:
                             r["segments"], r["seconds"] = done, secs   # survives a later write error
                     self.progress(done, secs, failed)
                     last_ok = time.time()
+                if caught_up:
+                    last_growth = time.time()      # fetching a long backlog is not silence of the broadcast
                 if self.stop.is_set():
                     reason = "stopped"; break
                 if self._gave_up:

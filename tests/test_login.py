@@ -182,6 +182,18 @@ class SchoolLogin(unittest.TestCase):
         self.assertEqual(vd.App._cookie_file_for(app, "https://school.example/x"), b)
         self.assertEqual(vd.App._cookie_file_for(app, "https://elsewhere.example/x"), a)
 
+    def test_cookies_are_not_given_to_a_look_alike_address(self):
+        path = os.path.join(self.tmp, "c.txt")
+        row = "\t".join([".school.example", "TRUE", "/", "TRUE", "9999999999", "n", "v"]) + "\n"
+        open(path, "w").write("# Netscape HTTP Cookie File\n" + row)
+        for url in ("https://evil.example?u=www.school.example/x", "https://evil.example#.school.example",
+                    "https://evil.example\\@school.example/x", "https://me@www.school.example/x",
+                    "https://evil.example%23.school.example/", "https://evil.example:.school.example/",
+                    "https://evil.example\uff1f.school.example/"):
+            self.assertEqual(vd.cookie_header_for(path, url), "", url)
+        for url in ("https://school.example?a=1", "https://www.school.example#top", "https://School.Example/x"):
+            self.assertEqual(vd.cookie_header_for(path, url), "n=v", url)
+
     def test_success_writes_a_usable_cookie_file(self):
         path, _ = self.login(*GOOD)
         self.assertTrue(path.startswith(self.tmp) and os.path.isfile(path))
