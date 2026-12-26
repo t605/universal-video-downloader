@@ -1,5 +1,7 @@
 # Universal Video Downloader
 
+[![Tests](https://github.com/t605/universal-video-downloader/actions/workflows/tests.yml/badge.svg)](https://github.com/t605/universal-video-downloader/actions/workflows/tests.yml)
+
 A Windows program that saves videos from **webinars and online-course websites** to your own computer.
 Paste a link, press one big blue button. Made for people who are not technical: plain-language messages,
 large high-contrast window, English and Russian.

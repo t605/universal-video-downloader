@@ -7,3 +7,6 @@
 
 # The Linux launcher must keep LF line endings
 *.sh text eol=lf
+
+# The installer script must keep CRLF line endings (build_installer.ps1 checks it)
+*.iss text eol=crlf

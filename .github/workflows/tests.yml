@@ -1,0 +1,126 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install FFmpeg and a virtual screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg xvfb
+      - name: Install the libraries
+        run: python -m pip install "yt-dlp[default]" truststore imageio-ffmpeg pillow
+      - name: Tests (fake servers on this machine, no real sites)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python -m unittest discover -s tests -v
+      - name: Tests (fake servers on this machine, no real sites)
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -v
+      - name: Every page fits in the window (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" python tests/check_window_fit.py
+      - name: Every page fits in the window (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/check_window_fit.py
+
+  windows-setup:
+    name: Windows zip and Setup (build, install, start, remove)
+    needs: tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the libraries
+        run: python -m pip install "yt-dlp[default]" truststore imageio-ffmpeg pillow
+      - name: Install Inno Setup if the machine has none
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Build the release zip
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build_release.ps1 -Dest "$env:RUNNER_TEMP\zip"
+      - name: Build the Setup
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build_installer.ps1 -Dest "$env:RUNNER_TEMP\setup"
+      - name: Install, start, remove
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\setup\UniversalVideoDownloader-Setup.exe"
+          $dir = "$env:LOCALAPPDATA\Programs\Universal Video Downloader"
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup ended with code $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\VideoDownloader.exe")) { throw "The program was not installed" }
+          $app = Start-Process "$dir\VideoDownloader.exe" -PassThru
+          Start-Sleep -Seconds 25
+          if ($app.HasExited) { throw "The installed program closed by itself (code $($app.ExitCode))" }
+          Stop-Process -Id $app.Id -Force
+          Start-Sleep -Seconds 3
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\VideoDownloader.exe"); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path "$dir\VideoDownloader.exe") { throw "The program is still there after removal" }
+
+  linux-package:
+    name: Linux package (build, install, start, remove)
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build the .deb and tar.gz
+        run: |
+          python -m pip install pillow
+          python installer/build_deb.py "$RUNNER_TEMP/linux"
+          bash -n VideoDownloader.sh
+      - name: Install the package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb "$RUNNER_TEMP/linux/UniversalVideoDownloader-Setup.deb"
+      - name: Start the installed program twice, then remove it
+        # the system Python, as on Linux Mint, not the one installed above
+        env:
+          SYSTEM_PATH: /usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          start() { env PATH="$SYSTEM_PATH" xvfb-run -a timeout "$1" universalvideodownloader; }
+          code=0; start 180 || code=$?
+          test "$code" -eq 124 || { echo "First start: the program ended by itself (code $code)"; exit 1; }
+          "$HOME/.local/share/VideoDownloader/venv/bin/python" -c "import yt_dlp, truststore"
+          code=0; start 30 || code=$?
+          test "$code" -eq 124 || { echo "Second start: the program ended by itself (code $code)"; exit 1; }
+          sudo apt-get remove -y universalvideodownloader
+          test ! -e /opt/universalvideodownloader/VideoDownloader.py
