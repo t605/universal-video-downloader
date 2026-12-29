@@ -1,5 +1,5 @@
 ===============================================================
-  UNIVERSAL VIDEO DOWNLOADER                       version 9.39
+  UNIVERSAL VIDEO DOWNLOADER                       version 9.40
   Saves videos from the internet to your computer, in 480p
 ===============================================================
 

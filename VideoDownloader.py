@@ -39,7 +39,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 APP_NAME = "Universal Video Downloader"
-APP_VER  = "9.39"
+APP_VER  = "9.40"
 
 def _scrub_url(m) -> str:
     """An address without anything that identifies or logs in the user: no name:password@, no ?query, no #fragment,
